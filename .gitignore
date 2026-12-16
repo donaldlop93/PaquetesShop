@@ -1,0 +1,26 @@
+/prototipo/
+# Referencia local del prototipo AI Studio (no versionar; contiene assets sensibles)
+
+# Documento fuente de trabajo (la copia canónica vive en docs/spec/)
+/ai_studio_code (6).txt
+
+# Scratch de planes/ejecución local
+/.superpowers/
+/.worktrees/
+
+# Dependencias y builds
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Entorno: solo se versiona .env.example
+.env
+.env.*
+!.env.example
+
+# Subidas y bases locales
+backend/uploads/
+backend/prisma/*.db
+*.log
+.DS_Store
