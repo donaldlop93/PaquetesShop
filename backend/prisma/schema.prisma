@@ -1,0 +1,624 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Currency {
+  NIO
+  USD
+}
+
+enum UserRole {
+  ADMIN
+  CONTADOR
+  CAJERO
+  OPERADOR_BODEGA
+  REPARTIDOR
+}
+
+enum ServiceModality {
+  AIR
+  MAR
+  NATIONAL
+}
+
+enum WeightUnit {
+  LB
+  KG
+}
+
+enum ShipmentStatus {
+  REGISTRADO
+  EN_BODEGA_MIAMI
+  EN_TRANSITO
+  EN_PAIS_DESTINO
+  EN_BODEGA_JINOTEGA
+  EN_RUTA_ENTREGA
+  ENTREGADO
+  DEVUELTO
+  ANULADO
+  ABANDONADO
+}
+
+enum ReconciliationStatus {
+  MATCHED
+  PENDING_VALIDATION
+  RESOLVED
+}
+
+enum DeliveryChannel {
+  EN_CAJA_MOSTRADOR
+  MOTOMANDADO
+  ENCOMIENDA_DEPARTAMENTAL
+}
+
+enum PaymentMode {
+  PREPAID
+  FREIGHT_COLLECT
+  CREDIT
+  COD
+}
+
+enum TenderMethod {
+  CASH_NIO
+  CASH_USD
+  TRANSFER_NIO
+  TRANSFER_USD
+  CARD_POS
+  CHANGE_RETURN
+}
+
+enum CashSessionStatus {
+  OPEN
+  CLOSED
+}
+
+enum DeliveryRunStatus {
+  IN_PROGRESS
+  SETTLED
+}
+
+enum DeliveryStopOutcome {
+  PENDING
+  DELIVERED
+  FAILED_ATTEMPT
+}
+
+enum FieldCollectionMethod {
+  CASH_NIO
+  CASH_USD
+  TRANSFER_NIO
+  PREPAID_OR_CREDIT
+}
+
+enum DiscountScope {
+  CUSTOMER
+  TARIFF
+}
+
+enum ShipmentIncidentType {
+  DAMAGE
+  LOSS
+  MISSING
+  OTHER
+}
+
+enum IncidentStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+enum AddressChangeStatus {
+  APPLIED
+  CANCELLED
+}
+
+enum ManifestStatus {
+  CREATED
+  IN_TRANSIT
+  PARTIAL_RECEIVED
+  RECEIVED
+  CLOSED
+  CANCELLED
+}
+
+enum ErrandType {
+  COMPRA_ENCARGO
+  MENSAJERIA_LOCAL
+  TRAMITE_BANCARIO
+  DILIGENCIA_INTERNA
+}
+
+enum ErrandStatus {
+  ASIGNADO
+  EN_PROCESO
+  COMPLETADO
+  ANULADO
+}
+
+model Branch {
+  id                String                 @id @default(cuid())
+  code              String                 @unique
+  name              String
+  address           String
+  phone             String
+  latitude          Decimal                @db.Decimal(10, 7)
+  longitude         Decimal                @db.Decimal(10, 7)
+  geofenceRadiusM   Int                    @default(120)
+  active            Boolean                @default(true)
+  isMain            Boolean                @default(false)
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  userBranches      UserBranch[]
+  shipments         Shipment[]
+  incidents         ShipmentIncident[]
+  deliveryZones     DeliveryZone[]
+  deliveryReceipts  DeliveryReceipt[]
+  deliveryRuns      DeliveryRun[]
+  generalErrands    GeneralErrand[]
+
+  @@index([active])
+}
+
+model User {
+  id          String    @id @default(cuid())
+  username    String    @unique
+  email       String    @unique
+  passwordHash String
+  fullName    String
+  role        UserRole
+  isActive    Boolean   @default(true)
+  lastLoginAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  branches        UserBranch[]
+  auditLogs       AuditLog[]
+  discountRules   DiscountRule[]          @relation("DiscountRuleCreatedBy")
+  addressChanges  DeliveryAddressChange[] @relation("DeliveryAddressChangedBy")
+}
+
+model UserBranch {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  branchId  String
+  branch    Branch   @relation(fields: [branchId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([userId, branchId])
+  @@index([branchId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}
+
+model SystemSetting {
+  id                    String   @id @default("default")
+  autoLockerEnabled     Boolean  @default(false)
+  cargotrackSyncEnabled Boolean  @default(true)
+  updatedById           String?
+  updatedAt             DateTime @updatedAt
+}
+
+model Customer {
+  id                    String    @id @default(cuid())
+  code                  String    @unique
+  fullName              String
+  fiscalName            String?
+  taxId                 String?
+  fiscalAddress         String?
+  nationalIdOrRuc       String?
+  phone                 String    @unique
+  email                 String?
+  address               String?
+  cargotrackControlCode String?   @unique
+  cargotrackBoxNumber   String?   @unique
+  creditLimitNio        Decimal   @default(0) @db.Decimal(14, 2)
+  creditEnabled         Boolean   @default(false)
+  whatsappOptIn         Boolean   @default(false)
+  whatsappOptInAt       DateTime?
+  whatsappOptOutAt      DateTime?
+  optInSource           String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  discountRules         DiscountRule[]
+  shipments             Shipment[]
+  deliveryReceipts      DeliveryReceipt[]
+}
+
+model Tariff {
+  id                String          @id @default(cuid())
+  code              String          @unique
+  name              String
+  modality          ServiceModality
+  currency          Currency        @default(USD)
+  weightUnit        WeightUnit      @default(LB)
+  ratePerLb         Decimal         @db.Decimal(12, 4)
+  taxRate           Decimal         @default(0.1500) @db.Decimal(6, 4)
+  minWeight         Decimal         @default(0) @db.Decimal(10, 4)
+  roundUpWeight     Boolean         @default(false)
+  specialArticleFee Decimal         @default(0) @db.Decimal(12, 2)
+  isTaxable         Boolean         @default(false)
+  estimatedDaysText String?
+  isActive          Boolean         @default(true)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  shipments         Shipment[]
+  discountRules     DiscountRule[]
+}
+
+model DiscountRule {
+  id          String        @id @default(cuid())
+  scope       DiscountScope
+  targetId    String
+  customerId  String?
+  customer    Customer?     @relation(fields: [customerId], references: [id])
+  tariffId    String?
+  tariff      Tariff?       @relation(fields: [tariffId], references: [id])
+  percent     Decimal       @db.Decimal(5, 2)
+  active      Boolean       @default(true)
+  createdById String
+  createdBy   User          @relation("DiscountRuleCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([scope, targetId, active])
+  @@index([customerId])
+  @@index([tariffId])
+}
+
+model WarehouseReceipt {
+  id          String     @id @default(cuid())
+  number      String     @unique
+  pieces      Int
+  grossWeight Decimal    @db.Decimal(12, 4)
+  notes       String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  shipments   Shipment[]
+}
+
+model Manifest {
+  id          String          @id @default(cuid())
+  awbNumber   String          @unique
+  modality    ServiceModality
+  status      ManifestStatus  @default(CREATED)
+  originCode  String          @default("MIA")
+  destCode    String          @default("JIN")
+  totalPieces Int             @default(0)
+  totalWeight Decimal         @default(0) @db.Decimal(12, 4)
+  shippedAt   DateTime?
+  arrivedAt   DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  shipments   Shipment[]
+
+  @@index([status])
+}
+
+model Shipment {
+  id                    String                @id @default(cuid())
+  idempotencyKey        String                @unique
+  trackingCode          String                @unique
+  cargotrackRef         String?               @unique
+  warehouseReceiptId    String?
+  warehouseReceipt      WarehouseReceipt?     @relation(fields: [warehouseReceiptId], references: [id])
+  carrierTracking       String?
+  manifestId            String?
+  manifest              Manifest?             @relation(fields: [manifestId], references: [id])
+  reconciliationStatus  ReconciliationStatus  @default(PENDING_VALIDATION)
+  branchId              String
+  branch                Branch                @relation(fields: [branchId], references: [id])
+  customerId            String?
+  customer              Customer?             @relation(fields: [customerId], references: [id])
+  tariffId              String?
+  tariff                Tariff?               @relation(fields: [tariffId], references: [id])
+
+  modality              ServiceModality
+  declaredWeightLb      Decimal               @db.Decimal(10, 4)
+  verifiedWeightLb      Decimal?              @db.Decimal(10, 4)
+  weightDifferenceLb    Decimal?              @db.Decimal(10, 4)
+  weightVerifiedAt      DateTime?
+  weightVerifiedById    String?
+  lengthIn              Decimal?              @db.Decimal(8, 2)
+  widthIn               Decimal?              @db.Decimal(8, 2)
+  heightIn              Decimal?              @db.Decimal(8, 2)
+  isSpecialArticle      Boolean               @default(false)
+  specialFeeAmount      Decimal               @default(0) @db.Decimal(12, 2)
+  declaredValueUsd      Decimal?              @db.Decimal(12, 2)
+  description           String
+
+  currency              Currency              @default(USD)
+  exchangeRateUsed      Decimal               @db.Decimal(12, 4)
+  tariffRateSnapshot    Decimal?              @db.Decimal(12, 4)
+  isTaxableSnapshot     Boolean               @default(false)
+  discountPercent       Decimal               @default(0) @db.Decimal(5, 2)
+  discountAmountNio     Decimal               @default(0) @db.Decimal(14, 2)
+  discountAmountUsd     Decimal               @default(0) @db.Decimal(14, 2)
+  subtotalOriginal      Decimal               @default(0) @db.Decimal(14, 2)
+  taxOriginal           Decimal               @default(0) @db.Decimal(14, 2)
+  totalOriginal         Decimal               @default(0) @db.Decimal(12, 2)
+  totalBaseNio          Decimal               @default(0) @db.Decimal(14, 2)
+  paidBaseNio           Decimal               @default(0) @db.Decimal(14, 2)
+  codAmountNio          Decimal               @default(0) @db.Decimal(14, 2)
+
+  paymentMode           PaymentMode           @default(FREIGHT_COLLECT)
+  status                ShipmentStatus        @default(REGISTRADO)
+  arrivedWarehouseAt    DateTime?
+  enteredJinotegaAt     DateTime?
+  abandonedAt           DateTime?
+
+  deliveryAddress       String?
+  deliveryZoneId        String?
+  deliveryZone          DeliveryZone?         @relation(fields: [deliveryZoneId], references: [id])
+  deliveryFeeNio        Decimal               @default(0) @db.Decimal(14, 2)
+  deliveryAttemptCount  Int                   @default(0)
+  deliveryChannel       DeliveryChannel?
+  deliveredByUserId     String?
+  receivedByName        String?
+  receivedByDocument    String?
+  deliveryNotes         String?
+  deliveredAt           DateTime?
+  deliveryLat           Decimal?              @db.Decimal(10, 7)
+  deliveryLng           Decimal?              @db.Decimal(10, 7)
+  proofPhotoUrl         String?
+
+  whatsappOptIn         Boolean               @default(false)
+  whatsappOptInAt       DateTime?
+  whatsappOptOutAt      DateTime?
+
+  cancelledAt           DateTime?
+  cancellationReason    String?
+  version               Int                   @default(0)
+  createdById           String
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  events                ShipmentEvent[]
+  incidents             ShipmentIncident[]
+  deliveryStops         DeliveryStop[]
+  deliveryAddressChanges DeliveryAddressChange[]
+  deliveryReceiptShipments DeliveryReceiptShipment[]
+
+  @@index([branchId])
+  @@index([warehouseReceiptId])
+  @@index([manifestId])
+  @@index([status, branchId])
+  @@index([carrierTracking])
+  @@index([customerId])
+  @@index([deliveryZoneId])
+}
+
+model ShipmentEvent {
+  id          String          @id @default(cuid())
+  shipmentId  String
+  shipment    Shipment        @relation(fields: [shipmentId], references: [id])
+  fromStatus  ShipmentStatus?
+  toStatus    ShipmentStatus
+  location    String
+  notes       String?
+  createdById String
+  createdAt   DateTime        @default(now())
+
+  @@index([shipmentId, createdAt])
+}
+
+model ShipmentIncident {
+  id                String               @id @default(cuid())
+  shipmentId        String
+  shipment          Shipment             @relation(fields: [shipmentId], references: [id])
+  branchId          String
+  branch            Branch               @relation(fields: [branchId], references: [id])
+  type              ShipmentIncidentType
+  status            IncidentStatus       @default(OPEN)
+  description       String
+  occurredAt        DateTime?
+  reportedById      String?
+  resolvedById      String?
+  approvedAmountNio Decimal?             @db.Decimal(14, 2)
+  resolutionNotes   String?
+  journalEntryId    String?
+  resolvedAt        DateTime?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  @@index([shipmentId])
+  @@index([branchId])
+  @@index([status])
+}
+
+model DeliveryZone {
+  id                    String                  @id @default(cuid())
+  branchId              String
+  branch                Branch                  @relation(fields: [branchId], references: [id])
+  name                  String
+  feeNio                Decimal                 @db.Decimal(14, 2)
+  active                Boolean                 @default(true)
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+
+  shipments             Shipment[]
+  deliveryStops         DeliveryStop[]
+  addressChangesAsOld   DeliveryAddressChange[] @relation("AddressChangeOldZone")
+  addressChangesAsNew   DeliveryAddressChange[] @relation("AddressChangeNewZone")
+
+  @@unique([branchId, name])
+  @@index([branchId])
+}
+
+model DeliveryReceipt {
+  id            String                    @id @default(cuid())
+  receiptNumber String                    @unique
+  publicToken   String                    @unique
+  branchId      String
+  branch        Branch                    @relation(fields: [branchId], references: [id])
+  customerId    String?
+  customer      Customer?                 @relation(fields: [customerId], references: [id])
+  channel       DeliveryChannel?
+  snapshot      Json
+  pdfPath       String?
+  replacedBy    String?
+  provisional   Boolean                   @default(false)
+  issuedAt      DateTime                  @default(now())
+  createdAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+
+  shipments     DeliveryReceiptShipment[]
+
+  @@index([branchId])
+  @@index([customerId])
+}
+
+model DeliveryReceiptShipment {
+  deliveryReceiptId String
+  deliveryReceipt   DeliveryReceipt @relation(fields: [deliveryReceiptId], references: [id])
+  shipmentId        String
+  shipment          Shipment        @relation(fields: [shipmentId], references: [id])
+
+  @@id([deliveryReceiptId, shipmentId])
+  @@index([shipmentId])
+}
+
+model DeliveryRun {
+  id                    String                @id @default(cuid())
+  runCode               String                @unique
+  branchId              String
+  branch                Branch                @relation(fields: [branchId], references: [id])
+  courierId             String
+  vehiclePlate          String?
+  status                DeliveryRunStatus     @default(IN_PROGRESS)
+  collectionMethod      FieldCollectionMethod?
+  collectedTransferNio  Decimal               @default(0) @db.Decimal(14, 2)
+  transferReference     String?
+  settledInCashSession  Boolean               @default(false)
+  expectedCashNio       Decimal               @default(0) @db.Decimal(14, 2)
+  collectedCashNio      Decimal               @default(0) @db.Decimal(14, 2)
+  collectedCashUsd      Decimal               @default(0) @db.Decimal(14, 2)
+  courierFeeNio         Decimal               @default(0) @db.Decimal(14, 2)
+  journalEntryId        String?
+  startedAt             DateTime              @default(now())
+  settledAt             DateTime?
+
+  stops                 DeliveryStop[]
+
+  @@index([branchId])
+  @@index([courierId])
+  @@index([status])
+}
+
+model DeliveryStop {
+  id                    String                @id @default(cuid())
+  idempotencyKey        String                @unique
+  deliveryRunId         String
+  deliveryRun           DeliveryRun           @relation(fields: [deliveryRunId], references: [id])
+  shipmentId            String
+  shipment              Shipment              @relation(fields: [shipmentId], references: [id])
+  sequence              Int
+  deliveryZoneId        String?
+  deliveryZone          DeliveryZone?         @relation(fields: [deliveryZoneId], references: [id])
+  deliveryFeeNio        Decimal               @default(0) @db.Decimal(14, 2)
+  outcome               DeliveryStopOutcome   @default(PENDING)
+  collectionMethod      FieldCollectionMethod?
+  collectedNio          Decimal               @default(0) @db.Decimal(14, 2)
+  collectedUsd          Decimal               @default(0) @db.Decimal(14, 2)
+  collectedTransferNio  Decimal               @default(0) @db.Decimal(14, 2)
+  transferReference     String?
+  settledInCashSession  Boolean               @default(false)
+  receivedByName        String?
+  failureReason         String?
+  latitude              Decimal?              @db.Decimal(10, 7)
+  longitude             Decimal?              @db.Decimal(10, 7)
+  proofPhotoUrl         String?
+  signatureUrl          String?
+  clientRecordedAt      DateTime?
+  isOfflineSync         Boolean               @default(false)
+  syncConflict          Boolean               @default(false)
+  syncError             String?
+  completedAt           DateTime?
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  @@unique([deliveryRunId, shipmentId])
+  @@index([deliveryRunId])
+  @@index([shipmentId])
+  @@index([deliveryZoneId])
+  @@index([outcome])
+}
+
+model DeliveryAddressChange {
+  id             String               @id @default(cuid())
+  shipmentId     String
+  shipment       Shipment             @relation(fields: [shipmentId], references: [id])
+  oldAddress     String?
+  newAddress     String?
+  oldZoneId      String?
+  oldZone        DeliveryZone?        @relation("AddressChangeOldZone", fields: [oldZoneId], references: [id])
+  newZoneId      String?
+  newZone        DeliveryZone?        @relation("AddressChangeNewZone", fields: [newZoneId], references: [id])
+  oldFeeNio      Decimal?             @db.Decimal(14, 2)
+  newFeeNio      Decimal?             @db.Decimal(14, 2)
+  differenceNio  Decimal              @default(0) @db.Decimal(14, 2)
+  status         AddressChangeStatus  @default(APPLIED)
+  changedById    String
+  changedBy      User                 @relation("DeliveryAddressChangedBy", fields: [changedById], references: [id])
+  reason         String
+  createdAt      DateTime             @default(now())
+
+  @@index([shipmentId])
+  @@index([oldZoneId])
+  @@index([newZoneId])
+  @@index([changedById])
+}
+
+model GeneralErrand {
+  id                 String          @id @default(cuid())
+  errandCode         String          @unique
+  branchId           String
+  branch             Branch          @relation(fields: [branchId], references: [id])
+  courierId          String
+  type               ErrandType
+  requesterName      String
+  requesterPhone     String?
+  pickupAddress      String
+  dropoffAddress     String
+  description        String
+  purchaseAdvanceNio Decimal         @default(0) @db.Decimal(14, 2)
+  serviceFeeNio      Decimal         @default(0) @db.Decimal(14, 2)
+  isInternalCompany  Boolean         @default(false)
+  status             ErrandStatus    @default(ASIGNADO)
+  completionLat      Decimal?        @db.Decimal(10, 7)
+  completionLng      Decimal?        @db.Decimal(10, 7)
+  proofPhotoUrl      String?
+  completionNotes    String?
+  journalEntryId     String?
+  createdById        String
+  createdAt          DateTime        @default(now())
+  completedAt        DateTime?
+
+  @@index([branchId])
+  @@index([courierId, status])
+}
