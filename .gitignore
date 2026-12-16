@@ -14,10 +14,11 @@ dist/
 coverage/
 *.tsbuildinfo
 
-# Entorno: solo se versiona .env.example
+# Entorno: solo se versionan plantillas sin secretos
 .env
 .env.*
 !.env.example
+!.env.test.example
 
 # Subidas y bases locales
 backend/uploads/
