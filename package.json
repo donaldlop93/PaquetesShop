@@ -1,0 +1,13 @@
+{
+  "name": "paquetes-jinotega",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "test:backend": "npm --workspace backend test",
+    "typecheck:backend": "npm --workspace backend run typecheck",
+    "build:backend": "npm --workspace backend run build"
+  }
+}
