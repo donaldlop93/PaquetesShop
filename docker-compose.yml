@@ -28,6 +28,8 @@ services:
       NODE_ENV: production
       NODE_OPTIONS: --max-old-space-size=448
       APP_DOMAIN: ${APP_DOMAIN}
+      CORS_ORIGIN: https://${APP_DOMAIN}
+      PUBLIC_TRACKING_BASE_URL: https://${APP_DOMAIN}/rastreo
       BRAND_NAME: ${BRAND_NAME}
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?connection_limit=15&pool_timeout=20
       JWT_SECRET: ${JWT_SECRET}

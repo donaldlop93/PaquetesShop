@@ -1504,6 +1504,79 @@ AFTER INSERT OR UPDATE OR DELETE ON "JournalLine"
 DEFERRABLE INITIALLY DEFERRED
 FOR EACH ROW EXECUTE FUNCTION fn_verify_journal_entry_balance();
 
+-- Entry-level deferred check closes the zero-line hole: COMMIT fails when no line queued a check
+CREATE OR REPLACE FUNCTION fn_verify_journal_entry_on_create()
+RETURNS TRIGGER AS $$
+DECLARE
+  v_debit  NUMERIC(14,2);
+  v_credit NUMERIC(14,2);
+  v_count  INT;
+BEGIN
+  SELECT COALESCE(SUM("debitBase"), 0), COALESCE(SUM("creditBase"), 0), COUNT(*)
+    INTO v_debit, v_credit, v_count
+    FROM "JournalLine"
+   WHERE "journalEntryId" = NEW.id;
+
+  IF v_count < 2 THEN
+    RAISE EXCEPTION 'Asiento contable % debe tener al menos 2 líneas', NEW.id;
+  END IF;
+
+  IF v_debit <> v_credit THEN
+    RAISE EXCEPTION 'Asiento contable % descuadrado: Debe=% Haber=%', NEW.id, v_debit, v_credit;
+  END IF;
+
+  RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE CONSTRAINT TRIGGER trg_verify_journal_entry_on_create
+AFTER INSERT ON "JournalEntry"
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION fn_verify_journal_entry_on_create();
+
+-- Lines may only be inserted while their parent entry is created in the same transaction
+CREATE OR REPLACE FUNCTION fn_guard_journal_line_insert()
+RETURNS TRIGGER AS $$
+DECLARE
+  v_status        "EntryStatus";
+  v_period_code   TEXT;
+  v_entry_xmin    BIGINT;
+  v_period_status "PeriodStatus";
+BEGIN
+  SELECT "status", "periodCode", xmin::text::bigint
+    INTO v_status, v_period_code, v_entry_xmin
+    FROM "JournalEntry"
+   WHERE id = NEW."journalEntryId"
+   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Asiento contable % no existe', NEW."journalEntryId";
+  END IF;
+
+  IF v_status <> 'POSTED' THEN
+    RAISE EXCEPTION 'Solo se permiten líneas para asientos POSTED';
+  END IF;
+
+  SELECT status INTO v_period_status
+    FROM "AccountingPeriod"
+   WHERE "periodCode" = v_period_code;
+
+  IF v_period_status = 'CLOSED' THEN
+    RAISE EXCEPTION 'No se permiten líneas de asiento en un período cerrado (%)', v_period_code;
+  END IF;
+
+  IF v_entry_xmin <> (txid_current() % 4294967296) THEN
+    RAISE EXCEPTION 'No se pueden agregar líneas a un asiento ya registrado (%)', NEW."journalEntryId";
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_guard_journal_line_insert
+BEFORE INSERT ON "JournalLine"
+FOR EACH ROW EXECUTE FUNCTION fn_guard_journal_line_insert();
+
 -- Immutability: only POSTED -> REVERSED with reversedByEntryId is allowed (AUD-008)
 CREATE OR REPLACE FUNCTION fn_prevent_journal_entry_mutation()
 RETURNS TRIGGER AS $$
@@ -1553,6 +1626,12 @@ RETURNS TRIGGER AS $$
 DECLARE
   v_status "PeriodStatus";
 BEGIN
+  -- An audit-only POSTED -> REVERSED transition is allowed on historical entries;
+  -- the contra-entry itself must be inserted in an OPEN period.
+  IF TG_OP = 'UPDATE' AND OLD.status = 'POSTED' AND NEW.status = 'REVERSED' THEN
+    RETURN NEW;
+  END IF;
+
   SELECT status INTO v_status
     FROM "AccountingPeriod"
    WHERE "periodCode" = NEW."periodCode";

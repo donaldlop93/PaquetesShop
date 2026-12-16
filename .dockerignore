@@ -1,0 +1,33 @@
+# Never send local reference material, secrets or scratch to Docker builds
+.git
+.gitignore
+.superpowers
+.worktrees
+prototipo
+.aistudio
+**/.aistudio
+ai_studio_code*
+API_KEY_*
+Factura-*
+
+# Environment files are never needed in images
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Dependencies, builds and logs
+node_modules
+**/node_modules
+dist
+**/dist
+coverage
+**/coverage
+*.log
+**/*.log
+
+# Local uploads and example PDFs
+backend/uploads
+uploads
+*.pdf
+**/*.pdf

@@ -40,7 +40,60 @@ async function seedJournalBase(
   await insertAccount(client, accountA, id('A').slice(0, 20));
   await insertAccount(client, accountB, id('B').slice(0, 20));
 
-  return { branchId, userId, periodCode, accountA, accountB };
+  return { branchId, userId, periodId, periodCode, accountA, accountB };
+}
+
+type JournalBase = Awaited<ReturnType<typeof seedJournalBase>> & { entryId: string };
+
+async function createCommittedJournalBase(): Promise<JournalBase> {
+  const client = await pool.connect();
+  const branchId = id('BR');
+  const userId = id('USR');
+  const periodId = id('AP');
+  const periodCode = id('PER');
+  const accountA = id('ACC');
+  const accountB = id('ACC');
+  const entryId = id('JE');
+
+  try {
+    await client.query('BEGIN');
+    await insertBranch(client, branchId, id('CODE'));
+    await insertUser(client, userId, id('user').replace(/-/g, ''));
+    await insertPeriod(client, periodId, periodCode, 'OPEN');
+    await insertAccount(client, accountA, id('A').slice(0, 20));
+    await insertAccount(client, accountB, id('B').slice(0, 20));
+    await insertEntry(client, entryId, id('E'), periodCode, branchId, userId);
+    await insertLine(client, id('JL'), entryId, accountA, '100.00', '0');
+    await insertLine(client, id('JL'), entryId, accountB, '0', '100.00');
+    await client.query('COMMIT');
+    return { branchId, userId, periodId, periodCode, accountA, accountB, entryId };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function cleanupCommittedJournalBase(base: JournalBase): Promise<void> {
+  await withClient(async (client) => {
+    await client.query('BEGIN');
+    try {
+      await client.query("SET LOCAL session_replication_role = 'replica'");
+      await client.query('DELETE FROM "JournalLine" WHERE "journalEntryId" = $1', [base.entryId]);
+      await client.query('DELETE FROM "JournalEntry" WHERE id = $1', [base.entryId]);
+      await client.query('DELETE FROM "Account" WHERE id = ANY($1::text[])', [
+        [base.accountA, base.accountB],
+      ]);
+      await client.query('DELETE FROM "AccountingPeriod" WHERE id = $1', [base.periodId]);
+      await client.query('DELETE FROM "User" WHERE id = $1', [base.userId]);
+      await client.query('DELETE FROM "Branch" WHERE id = $1', [base.branchId]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+  });
 }
 
 describe('PostgreSQL integrity triggers', () => {
@@ -50,10 +103,10 @@ describe('PostgreSQL integrity triggers', () => {
 
   it('rejects a journal entry with fewer than two lines at commit', async () => {
     await withClient(async (client) => {
-      const base = await seedJournalBase(client);
       const entryId = id('JE');
       await client.query('BEGIN');
       try {
+        const base = await seedJournalBase(client);
         await insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId);
         await insertLine(client, id('JL'), entryId, base.accountA, '100.00', '0');
         await expect(client.query('COMMIT')).rejects.toThrow(/al menos 2 líneas/);
@@ -63,12 +116,26 @@ describe('PostgreSQL integrity triggers', () => {
     });
   });
 
-  it('rejects an unbalanced journal entry at commit', async () => {
+  it('rejects a journal entry with zero lines at commit', async () => {
     await withClient(async (client) => {
-      const base = await seedJournalBase(client);
       const entryId = id('JE');
       await client.query('BEGIN');
       try {
+        const base = await seedJournalBase(client);
+        await insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId);
+        await expect(client.query('COMMIT')).rejects.toThrow(/al menos 2 líneas/);
+      } finally {
+        await client.query('ROLLBACK');
+      }
+    });
+  });
+
+  it('rejects an unbalanced journal entry at commit', async () => {
+    await withClient(async (client) => {
+      const entryId = id('JE');
+      await client.query('BEGIN');
+      try {
+        const base = await seedJournalBase(client);
         await insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId);
         await insertLine(client, id('JL'), entryId, base.accountA, '100.00', '0');
         await insertLine(client, id('JL'), entryId, base.accountB, '0', '99.99');
@@ -81,10 +148,10 @@ describe('PostgreSQL integrity triggers', () => {
 
   it('rejects deleting a journal entry', async () => {
     await withClient(async (client) => {
-      const base = await seedJournalBase(client);
       const entryId = id('JE');
       await client.query('BEGIN');
       try {
+        const base = await seedJournalBase(client);
         await insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId);
         await insertLine(client, id('JL'), entryId, base.accountA, '100.00', '0');
         await insertLine(client, id('JL'), entryId, base.accountB, '0', '100.00');
@@ -100,10 +167,10 @@ describe('PostgreSQL integrity triggers', () => {
 
   it('rejects mutating description of a POSTED journal entry', async () => {
     await withClient(async (client) => {
-      const base = await seedJournalBase(client);
       const entryId = id('JE');
       await client.query('BEGIN');
       try {
+        const base = await seedJournalBase(client);
         await insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId);
         await insertLine(client, id('JL'), entryId, base.accountA, '100.00', '0');
         await insertLine(client, id('JL'), entryId, base.accountB, '0', '100.00');
@@ -122,11 +189,11 @@ describe('PostgreSQL integrity triggers', () => {
 
   it('accepts only POSTED -> REVERSED with reversedByEntryId on a journal entry', async () => {
     await withClient(async (client) => {
-      const base = await seedJournalBase(client);
       const entryId = id('JE');
       const reversalId = id('JE');
       await client.query('BEGIN');
       try {
+        const base = await seedJournalBase(client);
         await insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId);
         await insertLine(client, id('JL'), entryId, base.accountA, '100.00', '0');
         await insertLine(client, id('JL'), entryId, base.accountB, '0', '100.00');
@@ -152,13 +219,100 @@ describe('PostgreSQL integrity triggers', () => {
     });
   });
 
+  it('allows marking an entry REVERSED in a CLOSED period with the contra-entry in an OPEN period', async () => {
+    await withClient(async (client) => {
+      const entryId = id('JE');
+      const reversalId = id('JE');
+      await client.query('BEGIN');
+      try {
+        const base = await seedJournalBase(client);
+        const reversalPeriodCode = id('PER');
+        await insertPeriod(client, id('AP'), reversalPeriodCode, 'OPEN');
+        await insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId);
+        await insertLine(client, id('JL'), entryId, base.accountA, '100.00', '0');
+        await insertLine(client, id('JL'), entryId, base.accountB, '0', '100.00');
+        await client.query(
+          'UPDATE "AccountingPeriod" SET status = $2 WHERE id = $1',
+          [base.periodId, 'CLOSED'],
+        );
+        await insertEntry(
+          client,
+          reversalId,
+          id('E'),
+          reversalPeriodCode,
+          base.branchId,
+          base.userId,
+        );
+        await insertLine(client, id('JL'), reversalId, base.accountA, '0', '100.00');
+        await insertLine(client, id('JL'), reversalId, base.accountB, '100.00', '0');
+
+        await expect(
+          client.query(
+            `UPDATE "JournalEntry" SET status = 'REVERSED', "reversedByEntryId" = $2 WHERE id = $1`,
+            [entryId, reversalId],
+          ),
+        ).resolves.toBeDefined();
+      } finally {
+        await client.query('ROLLBACK');
+      }
+    });
+  });
+
+  it('rejects appending lines to a committed POSTED entry', async () => {
+    const base = await createCommittedJournalBase();
+    try {
+      await withClient(async (client) => {
+        await client.query('BEGIN');
+        try {
+          await expect(
+            (async () => {
+              await insertLine(client, id('JL'), base.entryId, base.accountA, '1.00', '0');
+              await insertLine(client, id('JL'), base.entryId, base.accountB, '0', '1.00');
+              await client.query('COMMIT');
+            })(),
+          ).rejects.toThrow(/ya registrado|no se pueden agregar líneas|inmutable/i);
+        } finally {
+          await client.query('ROLLBACK');
+        }
+      });
+    } finally {
+      await cleanupCommittedJournalBase(base);
+    }
+  });
+
+  it('rejects appending lines to a committed POSTED entry in a CLOSED period', async () => {
+    const base = await createCommittedJournalBase();
+    try {
+      await withClient(async (client) => {
+        await client.query(
+          'UPDATE "AccountingPeriod" SET status = $2 WHERE id = $1',
+          [base.periodId, 'CLOSED'],
+        );
+        await client.query('BEGIN');
+        try {
+          await expect(
+            (async () => {
+              await insertLine(client, id('JL'), base.entryId, base.accountA, '1.00', '0');
+              await insertLine(client, id('JL'), base.entryId, base.accountB, '0', '1.00');
+              await client.query('COMMIT');
+            })(),
+          ).rejects.toThrow(/período cerrado|periodo cerrado|ya registrado|no se pueden agregar líneas/i);
+        } finally {
+          await client.query('ROLLBACK');
+        }
+      });
+    } finally {
+      await cleanupCommittedJournalBase(base);
+    }
+  });
+
   it('rejects updating or deleting journal lines', async () => {
     await withClient(async (client) => {
-      const base = await seedJournalBase(client);
       const entryId = id('JE');
       const lineId = id('JL');
       await client.query('BEGIN');
       try {
+        const base = await seedJournalBase(client);
         await insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId);
         await insertLine(client, lineId, entryId, base.accountA, '100.00', '0');
         await insertLine(client, id('JL'), entryId, base.accountB, '0', '100.00');
@@ -179,12 +333,16 @@ describe('PostgreSQL integrity triggers', () => {
 
   it('rejects inserting a journal entry in a CLOSED accounting period', async () => {
     await withClient(async (client) => {
-      const base = await seedJournalBase(client, 'CLOSED');
       const entryId = id('JE');
-
-      await expect(
-        insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId),
-      ).rejects.toThrow(/período cerrado|periodo cerrado/);
+      await client.query('BEGIN');
+      try {
+        const base = await seedJournalBase(client, 'CLOSED');
+        await expect(
+          insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId),
+        ).rejects.toThrow(/período cerrado|periodo cerrado/);
+      } finally {
+        await client.query('ROLLBACK');
+      }
     });
   });
 
@@ -213,45 +371,50 @@ describe('PostgreSQL integrity triggers', () => {
       const branchId = id('BR');
       const userId = id('USR');
       const wrId = id('WR');
-      await insertBranch(client, branchId, id('CODE'));
-      await insertUser(client, userId, id('user').replace(/-/g, ''));
-      await client.query(
-        `INSERT INTO "WarehouseReceipt" (id, number, pieces, "grossWeight", "updatedAt")
-         VALUES ($1, $2, 2, 10.50, now())`,
-        [wrId, `WR-${randomUUID()}`],
-      );
-
-      for (const suffix of ['A', 'B']) {
+      await client.query('BEGIN');
+      try {
+        await insertBranch(client, branchId, id('CODE'));
+        await insertUser(client, userId, id('user').replace(/-/g, ''));
         await client.query(
-          `INSERT INTO "Shipment"
-             (id, "idempotencyKey", "trackingCode", "warehouseReceiptId", "branchId", modality,
-              "declaredWeightLb", description, "exchangeRateUsed", "createdById", "updatedAt")
-           VALUES ($1, $2, $3, $4, $5, 'AIR', 1.25, 'Paquete prueba', 36.6243, $6, now())`,
-          [
-            id(`SH-${suffix}`),
-            id('IDEMP'),
-            `PJ-TEST-${suffix}-${randomUUID()}`,
-            wrId,
-            branchId,
-            userId,
-          ],
+          `INSERT INTO "WarehouseReceipt" (id, number, pieces, "grossWeight", "updatedAt")
+           VALUES ($1, $2, 2, 10.50, now())`,
+          [wrId, `WR-${randomUUID()}`],
         );
-      }
 
-      const result = await client.query(
-        'SELECT COUNT(*)::int AS count FROM "Shipment" WHERE "warehouseReceiptId" = $1',
-        [wrId],
-      );
-      expect(result.rows[0].count).toBe(2);
+        for (const suffix of ['A', 'B']) {
+          await client.query(
+            `INSERT INTO "Shipment"
+               (id, "idempotencyKey", "trackingCode", "warehouseReceiptId", "branchId", modality,
+                "declaredWeightLb", description, "exchangeRateUsed", "createdById", "updatedAt")
+             VALUES ($1, $2, $3, $4, $5, 'AIR', 1.25, 'Paquete prueba', 36.6243, $6, now())`,
+            [
+              id(`SH-${suffix}`),
+              id('IDEMP'),
+              `PJ-TEST-${suffix}-${randomUUID()}`,
+              wrId,
+              branchId,
+              userId,
+            ],
+          );
+        }
+
+        const result = await client.query(
+          'SELECT COUNT(*)::int AS count FROM "Shipment" WHERE "warehouseReceiptId" = $1',
+          [wrId],
+        );
+        expect(result.rows[0].count).toBe(2);
+      } finally {
+        await client.query('ROLLBACK');
+      }
     });
   });
 
   it('rejects a journal line with both debit and credit greater than zero', async () => {
     await withClient(async (client) => {
-      const base = await seedJournalBase(client);
       const entryId = id('JE');
       await client.query('BEGIN');
       try {
+        const base = await seedJournalBase(client);
         await insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId);
         await expect(
           insertLine(client, id('JL'), entryId, base.accountA, '1.00', '1.00'),
