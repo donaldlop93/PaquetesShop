@@ -192,8 +192,13 @@ describe('PostgreSQL integrity triggers', () => {
     await withClient(async (client) => {
       await client.query('BEGIN');
       try {
-        await client.query('DELETE FROM "Branch" WHERE "isMain" = true');
-        await insertBranch(client, id('BR'), id('MAIN'), { isMain: true });
+        // The seed test may already have inserted the main branch; avoid deleting shared fixtures.
+        const existingMain = await client.query(
+          'SELECT 1 FROM "Branch" WHERE "isMain" = true LIMIT 1',
+        );
+        if (existingMain.rowCount === 0) {
+          await insertBranch(client, id('BR'), id('MAIN'), { isMain: true });
+        }
         await expect(
           insertBranch(client, id('BR'), id('MAIN2'), { isMain: true }),
         ).rejects.toThrow(/uq_branch_single_main|duplicate key|llave duplicada/i);
