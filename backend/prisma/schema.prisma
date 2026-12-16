@@ -142,6 +142,80 @@ enum ErrandStatus {
   ANULADO
 }
 
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum EntryStatus {
+  POSTED
+  REVERSED
+}
+
+enum PeriodStatus {
+  OPEN
+  CLOSED
+}
+
+enum CashOverageStatus {
+  PENDING_REVIEW
+  RECLASSIFIED
+  RECOGNIZED_AS_INCOME
+}
+
+enum EmployeeReceivableStatus {
+  OPEN
+  SETTLED
+}
+
+enum EmployeeReceivableSourceType {
+  CASH_SHORTAGE
+  ROUTE_SHORTAGE
+  ERRAND_ADVANCE
+  OTHER
+}
+
+enum CustomerLedgerStatus {
+  OPEN
+  PARTIAL
+  PAID
+  OVERDUE
+  VOID
+}
+
+enum AttendanceType {
+  CHECK_IN
+  LUNCH_OUT
+  LUNCH_IN
+  CHECK_OUT
+}
+
+enum LeaveType {
+  VACATION
+  SICK
+  UNPAID
+  MATERNITY
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENDING
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  OPTED_OUT
+}
+
 model Branch {
   id                String                 @id @default(cuid())
   code              String                 @unique
@@ -163,6 +237,16 @@ model Branch {
   deliveryReceipts  DeliveryReceipt[]
   deliveryRuns      DeliveryRun[]
   generalErrands    GeneralErrand[]
+  payments          Payment[]
+  employees         EmployeeProfile[]
+  cashSessions      CashRegisterSession[]
+  businessExpenses  BusinessExpense[]
+  attendanceRecords AttendanceRecord[]
+  journalEntries    JournalEntry[]
+  cashOverages      CashOverage[]
+  employeeReceivables EmployeeReceivable[]
+  customerLedgerEntries CustomerLedgerEntry[]
+  payables          Payable[]
 
   @@index([active])
 }
@@ -183,6 +267,10 @@ model User {
   auditLogs       AuditLog[]
   discountRules   DiscountRule[]          @relation("DiscountRuleCreatedBy")
   addressChanges  DeliveryAddressChange[] @relation("DeliveryAddressChangedBy")
+  employee        EmployeeProfile?        @relation("EmployeeUser")
+  cashSessions    CashRegisterSession[]   @relation("CashierSessions")
+  paymentsReceived Payment[]              @relation("PaymentReceivedBy")
+  resolvedOverages CashOverage[]          @relation("CashOverageResolvedBy")
 }
 
 model UserBranch {
@@ -245,6 +333,9 @@ model Customer {
   discountRules         DiscountRule[]
   shipments             Shipment[]
   deliveryReceipts      DeliveryReceipt[]
+  payments              Payment[]
+  ledgerEntries         CustomerLedgerEntry[]
+  notifications         NotificationOutbox[]
 }
 
 model Tariff {
@@ -403,6 +494,9 @@ model Shipment {
   deliveryStops         DeliveryStop[]
   deliveryAddressChanges DeliveryAddressChange[]
   deliveryReceiptShipments DeliveryReceiptShipment[]
+  allocations           PaymentAllocation[]
+  ledgerEntries         CustomerLedgerEntry[]
+  notifications         NotificationOutbox[]
 
   @@index([branchId])
   @@index([warehouseReceiptId])
@@ -509,6 +603,7 @@ model DeliveryRun {
   branchId              String
   branch                Branch                @relation(fields: [branchId], references: [id])
   courierId             String
+  courier               EmployeeProfile       @relation(fields: [courierId], references: [id])
   vehiclePlate          String?
   status                DeliveryRunStatus     @default(IN_PROGRESS)
   collectionMethod      FieldCollectionMethod?
@@ -524,6 +619,7 @@ model DeliveryRun {
   settledAt             DateTime?
 
   stops                 DeliveryStop[]
+  employeeReceivables   EmployeeReceivable[]
 
   @@index([branchId])
   @@index([courierId])
@@ -600,6 +696,7 @@ model GeneralErrand {
   branchId           String
   branch             Branch          @relation(fields: [branchId], references: [id])
   courierId          String
+  courier            EmployeeProfile @relation(fields: [courierId], references: [id])
   type               ErrandType
   requesterName      String
   requesterPhone     String?
@@ -621,4 +718,458 @@ model GeneralErrand {
 
   @@index([branchId])
   @@index([courierId, status])
+  employeeReceivables EmployeeReceivable[]
+}
+
+model ExchangeRate {
+  id           String   @id @default(cuid())
+  rateDate     DateTime @unique @db.Date
+  officialRate Decimal  @db.Decimal(12, 4)
+  buyRate      Decimal  @db.Decimal(12, 4)
+  sellRate     Decimal  @db.Decimal(12, 4)
+  source       String   @default("BCN")
+  createdById  String
+  createdAt    DateTime @default(now())
+}
+
+model AccountingPeriod {
+  id         String       @id @default(cuid())
+  periodCode String       @unique
+  startDate  DateTime     @db.Date
+  endDate    DateTime     @db.Date
+  status     PeriodStatus @default(OPEN)
+  closedAt   DateTime?
+  closedById String?
+
+  entries    JournalEntry[]
+}
+
+model Account {
+  id         String      @id @default(cuid())
+  code       String      @unique
+  name       String
+  type       AccountType
+  parentCode String?
+  isPostable Boolean     @default(true)
+  isActive   Boolean     @default(true)
+
+  lines      JournalLine[]
+}
+
+model JournalEntry {
+  id                String         @id @default(cuid())
+  entryNumber       String         @unique
+  entryDate         DateTime       @db.Date
+  periodCode        String
+  period            AccountingPeriod @relation(fields: [periodCode], references: [periodCode])
+  branchId          String
+  branch            Branch         @relation(fields: [branchId], references: [id])
+  sourceModule      String
+  sourceId          String
+  description       String
+  status            EntryStatus    @default(POSTED)
+  reversedByEntryId String?        @unique
+  reversedByEntry   JournalEntry?  @relation("JournalReversal", fields: [reversedByEntryId], references: [id])
+  reversesEntry     JournalEntry?  @relation("JournalReversal")
+  createdById       String
+  createdAt         DateTime       @default(now())
+
+  lines             JournalLine[]
+
+  @@index([periodCode, entryDate])
+  @@index([sourceModule, sourceId])
+  @@index([branchId])
+}
+
+model JournalLine {
+  id             String         @id @default(cuid())
+  journalEntryId String
+  journalEntry   JournalEntry   @relation(fields: [journalEntryId], references: [id])
+  accountId      String
+  account        Account        @relation(fields: [accountId], references: [id])
+  employeeId     String?
+  employee       EmployeeProfile? @relation(fields: [employeeId], references: [id])
+  currency       Currency
+  amountOriginal Decimal        @db.Decimal(14, 2)
+  exchangeRate   Decimal        @db.Decimal(12, 4)
+  debitBase      Decimal        @default(0) @db.Decimal(14, 2)
+  creditBase     Decimal        @default(0) @db.Decimal(14, 2)
+  memo           String?
+
+  @@index([journalEntryId])
+  @@index([accountId])
+  @@index([employeeId])
+}
+
+model CashRegisterSession {
+  id               String            @id @default(cuid())
+  branchId         String
+  branch           Branch            @relation(fields: [branchId], references: [id])
+  cashierUserId    String
+  cashier          User              @relation("CashierSessions", fields: [cashierUserId], references: [id])
+  status           CashSessionStatus @default(OPEN)
+  openingCashNio   Decimal           @db.Decimal(14, 2)
+  openingCashUsd   Decimal           @db.Decimal(14, 2)
+  expectedCashNio  Decimal           @default(0) @db.Decimal(14, 2)
+  expectedCashUsd  Decimal           @default(0) @db.Decimal(14, 2)
+  countedCashNio   Decimal?          @db.Decimal(14, 2)
+  countedCashUsd   Decimal?          @db.Decimal(14, 2)
+  varianceNio      Decimal?          @db.Decimal(14, 2)
+  varianceUsd      Decimal?          @db.Decimal(14, 2)
+  openedAt         DateTime          @default(now())
+  closedAt         DateTime?
+
+  payments         Payment[]
+  expenses         BusinessExpense[]
+  cashOverages     CashOverage[]
+  employeeReceivables EmployeeReceivable[]
+
+  @@index([branchId, status])
+  @@index([cashierUserId])
+}
+
+model CashOverage {
+  id               String            @id @default(cuid())
+  branchId         String
+  branch           Branch            @relation(fields: [branchId], references: [id])
+  cashSessionId    String
+  cashSession      CashRegisterSession @relation(fields: [cashSessionId], references: [id])
+  currency         Currency          @default(NIO)
+  amountNio        Decimal           @default(0) @db.Decimal(14, 2)
+  amountUsd        Decimal           @default(0) @db.Decimal(14, 2)
+  status           CashOverageStatus @default(PENDING_REVIEW)
+  resolvedById     String?
+  resolvedBy       User?             @relation("CashOverageResolvedBy", fields: [resolvedById], references: [id])
+  resolvedAt       DateTime?
+  resolutionReason String?
+  journalEntryId   String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([branchId, status])
+  @@index([cashSessionId])
+}
+
+model Payment {
+  id               String                @id @default(cuid())
+  receiptNumber    String                @unique
+  idempotencyKey   String                @unique
+  branchId         String
+  branch           Branch                @relation(fields: [branchId], references: [id])
+  cashSessionId    String?
+  cashSession      CashRegisterSession?  @relation(fields: [cashSessionId], references: [id])
+  customerId       String
+  customer         Customer              @relation(fields: [customerId], references: [id])
+  exchangeRate     Decimal               @db.Decimal(12, 4)
+  totalAppliedNio  Decimal               @db.Decimal(14, 2)
+  dueDate          DateTime?             @db.Date
+  journalEntryId   String?
+  receivedById     String
+  receivedBy       User                  @relation("PaymentReceivedBy", fields: [receivedById], references: [id])
+  createdAt        DateTime              @default(now())
+
+  tenders          PaymentTender[]
+  allocations      PaymentAllocation[]
+  ledgerEntries    CustomerLedgerEntry[]
+
+  @@index([branchId])
+  @@index([cashSessionId])
+  @@index([customerId])
+}
+
+model PaymentTender {
+  id            String       @id @default(cuid())
+  paymentId     String
+  payment       Payment      @relation(fields: [paymentId], references: [id])
+  method        TenderMethod
+  currency      Currency
+  amountOrig    Decimal      @db.Decimal(14, 2)
+  exchangeRate  Decimal      @db.Decimal(12, 4)
+  amountBaseNio Decimal      @db.Decimal(14, 2)
+  referenceCode String?
+}
+
+model PaymentAllocation {
+  id               String   @id @default(cuid())
+  paymentId        String
+  payment          Payment  @relation(fields: [paymentId], references: [id])
+  shipmentId       String
+  shipment         Shipment @relation(fields: [shipmentId], references: [id])
+  allocatedBaseNio Decimal  @db.Decimal(14, 2)
+
+  @@index([paymentId])
+  @@index([shipmentId])
+}
+
+model CustomerLedgerEntry {
+  id            String               @id @default(cuid())
+  customerId    String
+  customer      Customer             @relation(fields: [customerId], references: [id])
+  branchId      String
+  branch        Branch               @relation(fields: [branchId], references: [id])
+  shipmentId    String?
+  shipment      Shipment?            @relation(fields: [shipmentId], references: [id])
+  paymentId     String?
+  payment       Payment?             @relation(fields: [paymentId], references: [id])
+  entryType     String
+  description   String?
+  dueDate       DateTime?            @db.Date
+  amountBaseNio Decimal              @db.Decimal(14, 2)
+  paidBaseNio   Decimal              @default(0) @db.Decimal(14, 2)
+  balanceNio    Decimal              @db.Decimal(14, 2)
+  status        CustomerLedgerStatus @default(OPEN)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  @@index([customerId, status, dueDate])
+  @@index([branchId])
+  @@index([shipmentId])
+  @@index([paymentId])
+}
+
+model Supplier {
+  id        String    @id @default(cuid())
+  code      String    @unique
+  name      String
+  rucOrEin  String?
+  currency  Currency  @default(USD)
+  phone     String?
+  createdAt DateTime  @default(now())
+
+  payables  Payable[]
+}
+
+model Payable {
+  id             String   @id @default(cuid())
+  supplierId     String
+  supplier       Supplier @relation(fields: [supplierId], references: [id])
+  branchId       String?
+  branch         Branch?  @relation(fields: [branchId], references: [id])
+  invoiceNumber  String
+  currency       Currency
+  exchangeRate   Decimal  @db.Decimal(12, 4)
+  totalOriginal  Decimal  @db.Decimal(14, 2)
+  totalBaseNio   Decimal  @db.Decimal(14, 2)
+  paidBaseNio    Decimal  @default(0) @db.Decimal(14, 2)
+  dueDate        DateTime @db.Date
+  journalEntryId String?
+  createdAt      DateTime @default(now())
+
+  @@unique([supplierId, invoiceNumber])
+  @@index([branchId])
+  @@index([dueDate])
+}
+
+model BusinessExpense {
+  id              String                @id @default(cuid())
+  branchId        String
+  branch          Branch                @relation(fields: [branchId], references: [id])
+  cashSessionId   String?
+  cashSession     CashRegisterSession?  @relation(fields: [cashSessionId], references: [id])
+  expenseDate     DateTime              @db.Date
+  category        String
+  expenseAcctCode String
+  paymentAcctCode String
+  description     String
+  currency        Currency
+  exchangeRate    Decimal               @db.Decimal(12, 4)
+  amountOriginal  Decimal               @db.Decimal(14, 2)
+  amountBaseNio   Decimal               @db.Decimal(14, 2)
+  receiptImageUrl String?
+  journalEntryId  String?
+  createdById     String
+  createdAt       DateTime              @default(now())
+
+  @@index([branchId, expenseDate])
+  @@index([cashSessionId])
+}
+
+model EmployeeProfile {
+  id                 String             @id @default(cuid())
+  userId             String             @unique
+  user               User               @relation("EmployeeUser", fields: [userId], references: [id])
+  branchId           String
+  branch             Branch             @relation(fields: [branchId], references: [id])
+  nationalId         String             @unique
+  inssNumber         String?            @unique
+  hireDate           DateTime           @db.Date
+  terminationDate    DateTime?          @db.Date
+  baseSalaryNio      Decimal            @db.Decimal(14, 2)
+  vacationDaysTaken  Decimal            @default(0) @db.Decimal(8, 2)
+  isCourier          Boolean            @default(false)
+  vehiclePlate       String?
+  outsideGeofenceOk  Boolean            @default(false)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  attendanceRecords  AttendanceRecord[]
+  leaveRequests      LeaveRequest[]
+  payrollItems       PayrollItem[]
+  deliveryRuns       DeliveryRun[]
+  generalErrands     GeneralErrand[]
+  employeeReceivables EmployeeReceivable[]
+  journalLines       JournalLine[]
+}
+
+model EmployeeReceivable {
+  id                       String                       @id @default(cuid())
+  employeeId               String
+  employee                 EmployeeProfile              @relation(fields: [employeeId], references: [id])
+  branchId                 String
+  branch                   Branch                       @relation(fields: [branchId], references: [id])
+  sourceType               EmployeeReceivableSourceType
+  cashSessionId            String?
+  cashSession              CashRegisterSession?         @relation(fields: [cashSessionId], references: [id])
+  deliveryRunId            String?
+  deliveryRun              DeliveryRun?                 @relation(fields: [deliveryRunId], references: [id])
+  generalErrandId          String?
+  generalErrand            GeneralErrand?               @relation(fields: [generalErrandId], references: [id])
+  amountNio                Decimal                      @db.Decimal(14, 2)
+  status                   EmployeeReceivableStatus     @default(OPEN)
+  originJournalEntryId     String?
+  settlementJournalEntryId String?
+  settledMethod            String?
+  notes                    String?
+  createdAt                DateTime                     @default(now())
+  settledAt                DateTime?
+
+  @@index([employeeId, status])
+  @@index([branchId])
+  @@index([cashSessionId])
+  @@index([deliveryRunId])
+  @@index([generalErrandId])
+}
+
+model AttendanceRecord {
+  id               String          @id @default(cuid())
+  idempotencyKey   String          @unique
+  employeeId       String
+  employee         EmployeeProfile @relation(fields: [employeeId], references: [id])
+  branchId         String
+  branch           Branch          @relation(fields: [branchId], references: [id])
+  type             AttendanceType
+  clientRecordedAt DateTime?
+  recordedAt       DateTime        @default(now())
+  isOfflineSync    Boolean         @default(false)
+  latitude         Decimal         @db.Decimal(10, 7)
+  longitude        Decimal         @db.Decimal(10, 7)
+  accuracyMeters   Decimal         @db.Decimal(10, 2)
+  distanceMeters   Decimal         @db.Decimal(12, 2)
+  outOfGeofenceFlag Boolean        @default(false)
+  lowAccuracyFlag  Boolean         @default(false)
+  userAgent        String?
+  createdAt        DateTime        @default(now())
+
+  @@index([employeeId, recordedAt])
+  @@index([branchId, recordedAt])
+  @@index([outOfGeofenceFlag])
+  @@index([lowAccuracyFlag])
+}
+
+model LeaveRequest {
+  id           String          @id @default(cuid())
+  employeeId   String
+  employee     EmployeeProfile @relation(fields: [employeeId], references: [id])
+  type         LeaveType
+  startDate    DateTime        @db.Date
+  endDate      DateTime        @db.Date
+  daysCount    Decimal         @db.Decimal(6, 2)
+  reason       String
+  status       LeaveStatus     @default(PENDING)
+  approvedById String?
+  createdAt    DateTime        @default(now())
+
+  @@index([employeeId, status])
+}
+
+model PayrollConfig {
+  id                  String   @id @default(cuid())
+  effectiveFrom       DateTime @db.Date
+  inssEmployeeRate    Decimal  @default(0.0700) @db.Decimal(6, 4)
+  inssEmployerRate    Decimal  @default(0.2150) @db.Decimal(6, 4)
+  inatecRate          Decimal  @default(0.0200) @db.Decimal(6, 4)
+  vacationDaysPerMo   Decimal  @default(2.5000) @db.Decimal(6, 4)
+  aguinaldoMonthlyPct Decimal  @default(0.0833) @db.Decimal(6, 4)
+  severanceMaxMonths  Int      @default(5)
+  inssSalaryCapNio    Decimal? @db.Decimal(14, 2)
+  minWageNio          Decimal? @db.Decimal(14, 2)
+  irBracketsJson      Json
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+
+  @@index([effectiveFrom])
+}
+
+model PayrollRun {
+  id              String        @id @default(cuid())
+  periodCode      String
+  startDate       DateTime      @db.Date
+  endDate         DateTime      @db.Date
+  totalGrossNio   Decimal       @db.Decimal(14, 2)
+  totalNetNio     Decimal       @db.Decimal(14, 2)
+  totalInssEmpNio Decimal       @db.Decimal(14, 2)
+  totalInssPatNio Decimal       @db.Decimal(14, 2)
+  totalInatecNio  Decimal       @db.Decimal(14, 2)
+  totalIrNio      Decimal       @db.Decimal(14, 2)
+  journalEntryId  String?
+  postedById      String
+  createdAt       DateTime      @default(now())
+
+  items           PayrollItem[]
+
+  @@index([periodCode])
+}
+
+model PayrollItem {
+  id                          String          @id @default(cuid())
+  payrollRunId                String
+  payrollRun                  PayrollRun      @relation(fields: [payrollRunId], references: [id])
+  employeeId                  String
+  employee                    EmployeeProfile @relation(fields: [employeeId], references: [id])
+  baseSalaryNio               Decimal         @db.Decimal(14, 2)
+  commissionsNio              Decimal         @default(0) @db.Decimal(14, 2)
+  grossIncomeNio              Decimal         @db.Decimal(14, 2)
+  inssEmployeeNio             Decimal         @db.Decimal(14, 2)
+  irTaxNio                    Decimal         @db.Decimal(14, 2)
+  employeeReceivableDeductionNio Decimal      @default(0) @db.Decimal(14, 2)
+  otherDeductionsNio          Decimal         @default(0) @db.Decimal(14, 2)
+  netPayNio                   Decimal         @db.Decimal(14, 2)
+  inssEmployerNio             Decimal         @db.Decimal(14, 2)
+  inatecNio                   Decimal         @db.Decimal(14, 2)
+  vacationProvNio             Decimal         @db.Decimal(14, 2)
+  aguinaldoProvNio            Decimal         @db.Decimal(14, 2)
+  severanceProvNio            Decimal         @db.Decimal(14, 2)
+
+  @@index([payrollRunId])
+  @@index([employeeId])
+}
+
+model NotificationOutbox {
+  id             String             @id @default(cuid())
+  channel        String             @default("WHATSAPP_META")
+  customerId     String?
+  customer       Customer?          @relation(fields: [customerId], references: [id])
+  milestone      String?
+  groupKey       String?
+  recipientPhone String
+  templateName   String
+  templateLang   String             @default("es")
+  payloadJson    Json
+  shipmentId     String?
+  shipment       Shipment?          @relation(fields: [shipmentId], references: [id])
+  status         NotificationStatus @default(PENDING)
+  wamid          String?            @unique
+  attempts       Int                @default(0)
+  nextRetryAt    DateTime           @default(now())
+  errorCode      String?
+  errorMessage   String?
+  sentAt         DateTime?
+  deliveredAt    DateTime?
+  readAt         DateTime?
+  createdAt      DateTime           @default(now())
+
+  @@index([status, nextRetryAt])
+  @@index([groupKey])
+  @@index([customerId])
+  @@index([shipmentId])
 }
