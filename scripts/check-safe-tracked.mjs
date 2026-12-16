@@ -15,7 +15,8 @@ function forbiddenReason(file) {
   if (lower.split('/').includes('.aistudio')) return 'carpeta .aistudio/ no versionada';
   if (base.includes('api_key_')) return 'captura/archivo con API_KEY';
   if (base.includes('factura-') && base.endsWith('.pdf')) return 'factura de ejemplo sensible';
-  if (base.startsWith('.env') && base !== '.env.example') return 'archivo .env distinto de .env.example';
+  const envTemplates = new Set(['.env.example', '.env.test.example']);
+  if (base.startsWith('.env') && !envTemplates.has(base)) return 'archivo .env distinto de plantillas permitidas';
   if (base === 'ai_studio_code (6).txt') return 'archivo fuente local no versionado';
   return null;
 }
