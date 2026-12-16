@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
-import { seed } from '../../prisma/seed.js';
+import bcrypt from 'bcryptjs';
+import { seed, SEED_ACCOUNT_CODES } from '../../prisma/seed.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl) {
@@ -34,6 +35,7 @@ async function seededSnapshot() {
     select: { id: true, code: true, ratePerLb: true, isTaxable: true, minWeight: true, roundUpWeight: true },
   });
   const accounts = await prisma.account.findMany({
+    where: { code: { in: [...SEED_ACCOUNT_CODES] } },
     orderBy: { code: 'asc' },
     select: { id: true, code: true },
   });
@@ -135,5 +137,27 @@ describe('idempotent initial seed', () => {
     await seed(prisma, seedEnv);
     const second = await seededSnapshot();
     expect(second).toEqual(first);
+  });
+
+  it('rejects a seed run without explicit NODE_ENV', async () => {
+    const { NODE_ENV: _nodeEnv, ...envWithoutNodeEnv } = seedEnv;
+    await expect(seed(prisma, envWithoutNodeEnv)).rejects.toThrow(/Configuración de seed inválida/);
+  });
+
+  it('rotates existing admin and dev password hashes when SEED_ADMIN_PASSWORD changes', async () => {
+    const rotatedEnv = { ...seedEnv, SEED_ADMIN_PASSWORD: 'RotatedAdmin456!' };
+    await seed(prisma, rotatedEnv);
+
+    const admin = await prisma.user.findUniqueOrThrow({
+      where: { email: 'admin@paquetes.test' },
+      select: { passwordHash: true },
+    });
+    expect(await bcrypt.compare('RotatedAdmin456!', admin.passwordHash)).toBe(true);
+
+    const dev = await prisma.user.findUniqueOrThrow({
+      where: { email: 'cajero@paquetes.test' },
+      select: { passwordHash: true },
+    });
+    expect(await bcrypt.compare('RotatedAdmin456!', dev.passwordHash)).toBe(true);
   });
 });

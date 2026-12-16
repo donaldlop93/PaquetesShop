@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 const seedEnvSchema = z
   .object({
-    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    NODE_ENV: z.enum(['development', 'test', 'production']),
     JINOTEGA_LAT: z.coerce
       .number({ invalid_type_error: 'JINOTEGA_LAT es obligatoria y debe ser numérica' })
       .finite(),
@@ -87,6 +87,8 @@ const ACCOUNTS: Array<{ code: string; name: string; type: AccountType }> = [
   { code: '5301.02', name: 'Ajuste por Redondeo Monetario', type: 'EXPENSE' },
 ];
 
+export const SEED_ACCOUNT_CODES = ACCOUNTS.map((account) => account.code);
+
 const TARIFFS = [
   { code: 'AIR', name: 'Flete Aéreo', modality: 'AIR' as const, ratePerLb: '6.50' },
   { code: 'MAR', name: 'Flete Marítimo', modality: 'MAR' as const, ratePerLb: '2.50' },
@@ -120,7 +122,7 @@ export async function seed(prisma: PrismaClient, env: NodeJS.ProcessEnv = proces
   const admin = existingAdmin
     ? await prisma.user.update({
         where: { id: existingAdmin.id },
-        data: { fullName: 'Administrador', role: 'ADMIN', isActive: true },
+        data: { fullName: 'Administrador', role: 'ADMIN', isActive: true, passwordHash: adminPasswordHash },
       })
     : await prisma.user.create({
         data: {
@@ -264,7 +266,7 @@ export async function seed(prisma: PrismaClient, env: NodeJS.ProcessEnv = proces
       const email = `${user.username}@paquetes.test`;
       const devUser = await prisma.user.upsert({
         where: { email },
-        update: { fullName: user.fullName, role: user.role, isActive: true },
+        update: { fullName: user.fullName, role: user.role, isActive: true, passwordHash: devPasswordHash },
         create: {
           username: user.username,
           email,

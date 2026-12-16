@@ -424,4 +424,73 @@ describe('PostgreSQL integrity triggers', () => {
       }
     });
   });
+
+  it('rejects REVERSED -> POSTED transition', async () => {
+    await withClient(async (client) => {
+      const entryId = id('JE');
+      const reversalId = id('JE');
+      await client.query('BEGIN');
+      try {
+        const base = await seedJournalBase(client);
+        await insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId);
+        await insertLine(client, id('JL'), entryId, base.accountA, '100.00', '0');
+        await insertLine(client, id('JL'), entryId, base.accountB, '0', '100.00');
+        await insertEntry(client, reversalId, id('E'), base.periodCode, base.branchId, base.userId);
+        await insertLine(client, id('JL'), reversalId, base.accountA, '0', '100.00');
+        await insertLine(client, id('JL'), reversalId, base.accountB, '100.00', '0');
+        await client.query(
+          `UPDATE "JournalEntry" SET status = 'REVERSED', "reversedByEntryId" = $2 WHERE id = $1`,
+          [entryId, reversalId],
+        );
+
+        await expect(
+          client.query(
+            `UPDATE "JournalEntry" SET status = 'POSTED', "reversedByEntryId" = NULL WHERE id = $1`,
+            [entryId],
+          ),
+        ).rejects.toThrow(/inmutables/);
+      } finally {
+        await client.query('ROLLBACK');
+      }
+    });
+  });
+
+  it('rejects POSTED -> POSTED status rewrite', async () => {
+    await withClient(async (client) => {
+      const entryId = id('JE');
+      await client.query('BEGIN');
+      try {
+        const base = await seedJournalBase(client);
+        await insertEntry(client, entryId, id('E'), base.periodCode, base.branchId, base.userId);
+        await insertLine(client, id('JL'), entryId, base.accountA, '100.00', '0');
+        await insertLine(client, id('JL'), entryId, base.accountB, '0', '100.00');
+
+        await expect(
+          client.query(`UPDATE "JournalEntry" SET status = 'POSTED' WHERE id = $1`, [entryId]),
+        ).rejects.toThrow(/inmutables/);
+      } finally {
+        await client.query('ROLLBACK');
+      }
+    });
+  });
+
+  it('rejects inserting a REVERSED entry without reversedByEntryId', async () => {
+    await withClient(async (client) => {
+      const entryId = id('JE');
+      await client.query('BEGIN');
+      try {
+        const base = await seedJournalBase(client);
+        await expect(
+          client.query(
+            `INSERT INTO "JournalEntry"
+               (id, "entryNumber", "entryDate", "periodCode", "branchId", "sourceModule", "sourceId", description, status, "createdById")
+             VALUES ($1, $2, '2026-12-16', $3, $4, 'TEST', $2, 'Asiento de prueba', 'REVERSED', $5)`,
+            [entryId, id('E'), base.periodCode, base.branchId, base.userId],
+          ),
+        ).rejects.toThrow(/chk_journal_entry_reversed_requires_reversal|check constraint|restricción/i);
+      } finally {
+        await client.query('ROLLBACK');
+      }
+    });
+  });
 });

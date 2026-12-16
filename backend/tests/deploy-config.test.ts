@@ -12,6 +12,13 @@ describe('docker-compose contract', () => {
     expect(compose).toContain('PUBLIC_TRACKING_BASE_URL: https://${APP_DOMAIN}/rastreo');
   });
 
+  it('builds DATABASE_URL with the same pool query contract as .env.example', () => {
+    const compose = read('docker-compose.yml');
+    expect(compose).toContain(
+      'DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?connection_limit=15&pool_timeout=20',
+    );
+  });
+
   it('keeps the 4 GB memory limits and healthchecks', () => {
     const compose = read('docker-compose.yml');
     expect(compose).toContain('mem_limit: 1024m');

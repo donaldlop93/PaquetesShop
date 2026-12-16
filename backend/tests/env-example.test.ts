@@ -95,4 +95,13 @@ describe('.env.example', () => {
       'https://paquetes.shop/api/v1/webhooks/cargotrack-account',
     );
   });
+
+  it('mantiene DATABASE_URL alineada con compose y documenta URL-encoding de la contraseña', () => {
+    const content = readFileSync(envExamplePath, 'utf8');
+    const values = parseEnvExample(content);
+    expect(values.get('DATABASE_URL')).toBe(
+      'postgresql://erp_app:<password>@postgres:5432/paqueteria_erp?connection_limit=15&pool_timeout=20',
+    );
+    expect(content).toMatch(/URL-encode|caracteres especiales/i);
+  });
 });

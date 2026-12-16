@@ -1446,6 +1446,11 @@ ALTER TABLE "NotificationOutbox" ADD CONSTRAINT "NotificationOutbox_customerId_f
 ALTER TABLE "NotificationOutbox" ADD CONSTRAINT "NotificationOutbox_shipmentId_fkey" FOREIGN KEY ("shipmentId") REFERENCES "Shipment"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- Integrity checks (AUD-001/AUD-008/T03)
+-- DeliveryReceipt.receiptNumber prefix (REC-LOTE-/REC-RUTA-) is intentionally validated in the service layer; this migration does not encode a prefix CHECK.
+ALTER TABLE "JournalEntry"
+  ADD CONSTRAINT chk_journal_entry_reversed_requires_reversal
+  CHECK (status <> 'REVERSED' OR "reversedByEntryId" IS NOT NULL);
+
 ALTER TABLE "JournalLine"
   ADD CONSTRAINT chk_journal_line_non_negative CHECK ("debitBase" >= 0 AND "creditBase" >= 0),
   ADD CONSTRAINT chk_journal_line_one_side CHECK (("debitBase" > 0 AND "creditBase" = 0) OR ("creditBase" > 0 AND "debitBase" = 0));
