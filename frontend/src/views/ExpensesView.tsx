@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   api,
   ApiError,
@@ -6,6 +6,7 @@ import {
   type CashSession,
   type EmployeeReceivable,
   type Expense,
+  type Supplier,
 } from '../api';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
@@ -16,10 +17,12 @@ import {
   formatMoney,
   nicaraguaTodayDateOnly,
 } from '../lib/format';
+import { CXP_ERROR_MESSAGES, PAYMENT_OPTIONS, PayablesPanel, SuppliersPanel } from './ExpensesCxp';
 
-type Tab = 'expenses' | 'overages' | 'receivables';
+type Tab = 'expenses' | 'overages' | 'receivables' | 'payables' | 'suppliers';
 
 const ERROR_MESSAGES: Record<string, string> = {
+  ...CXP_ERROR_MESSAGES,
   UNAUTHENTICATED: 'Tu sesión expiró. Inicia sesión nuevamente.',
   FORBIDDEN: 'Tu rol no permite esta acción.',
   BRANCH_FORBIDDEN: 'No tienes acceso a la sucursal seleccionada.',
@@ -56,14 +59,6 @@ const EXPENSE_CATEGORIES = [
   { label: 'Gastos operativos generales', account: '5201.01' },
   { label: 'Comisiones motomandados', account: '5201.06' },
 ] as const;
-
-const PAYMENT_OPTIONS = [
-  { code: '1101.01', label: 'Caja NIO', currency: 'NIO' as const, cash: true },
-  { code: '1101.02', label: 'Caja USD', currency: 'USD' as const, cash: true },
-  { code: '1102.01', label: 'Banco NIO', currency: 'NIO' as const, cash: false },
-  { code: '1102.02', label: 'Banco USD', currency: 'USD' as const, cash: false },
-  { code: '2101.01', label: 'Cuenta por pagar (CxP)', currency: null, cash: false },
-];
 
 const OVERAGE_STATUS_LABELS: Record<string, string> = {
   PENDING_REVIEW: 'Pendiente de revisión',
@@ -139,9 +134,12 @@ export function ExpensesView({
       } else if (tab === 'overages') {
         const result = await api.listCashOverages(token, { branchId });
         setOverages(result.overages);
-      } else {
+      } else if (tab === 'receivables') {
         const result = await api.listEmployeeReceivables(token, { branchId });
         setReceivables(result.receivables);
+      } else {
+        setLoading(false);
+        return;
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -224,6 +222,16 @@ export function ExpensesView({
         {canHandle && (
           <button type="button" role="tab" aria-selected={tab === 'receivables'} className={`tab-button ${tab === 'receivables' ? 'active' : ''}`} onClick={() => setTab('receivables')}>
             CxC empleados
+          </button>
+        )}
+        {canHandle && (
+          <button type="button" role="tab" aria-selected={tab === 'payables'} className={`tab-button ${tab === 'payables' ? 'active' : ''}`} onClick={() => setTab('payables')}>
+            Cuentas por pagar
+          </button>
+        )}
+        {canHandle && (
+          <button type="button" role="tab" aria-selected={tab === 'suppliers'} className={`tab-button ${tab === 'suppliers' ? 'active' : ''}`} onClick={() => setTab('suppliers')}>
+            Proveedores
           </button>
         )}
       </div>
@@ -436,6 +444,27 @@ export function ExpensesView({
         </section>
       )}
 
+      {tab === 'payables' && canHandle && (
+        <PayablesPanel
+          token={token}
+          role={role}
+          branchId={branchId}
+          onUnauthorized={onUnauthorized}
+          onError={setError}
+          onNotice={notify}
+        />
+      )}
+
+      {tab === 'suppliers' && canHandle && (
+        <SuppliersPanel
+          token={token}
+          role={role}
+          onUnauthorized={onUnauthorized}
+          onError={setError}
+          onNotice={notify}
+        />
+      )}
+
       {expenseModal && (
         <ExpenseFormModal
           token={token}
@@ -500,9 +529,75 @@ function ExpenseFormModal({
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [suppliersLoaded, setSuppliersLoaded] = useState(false);
+  const [supplierId, setSupplierId] = useState('');
+  const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [installments, setInstallments] = useState<Array<{ dueDate: string; amountOriginal: string }>>([
+    { dueDate: expenseDate, amountOriginal: '' },
+  ]);
+  const installmentsCustom = useRef(false);
 
   const payment = availablePayments[paymentIndex];
   const currency = payment.currency ?? cxpCurrency;
+  const isCxp = payment.code === '2101.01';
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listSuppliers(token)
+      .then((result) => {
+        if (!cancelled) setSuppliers(result.suppliers);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) onUnauthorized();
+      })
+      .finally(() => {
+        if (!cancelled) setSuppliersLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, onUnauthorized]);
+
+  function handlePaymentIndexChange(index: number) {
+    setPaymentIndex(index);
+    const next = availablePayments[index];
+    if (next?.code === '2101.01') {
+      installmentsCustom.current = false;
+      setInstallments([{ dueDate: expenseDate, amountOriginal: amountOriginal }]);
+    }
+  }
+
+  function handleAmountChange(next: string) {
+    setAmountOriginal(next);
+    if (payment.code === '2101.01' && !installmentsCustom.current) {
+      setInstallments((prev) => (prev.length === 1 ? [{ dueDate: expenseDate, amountOriginal: next }] : prev));
+    }
+  }
+
+  function handleExpenseDateChange(next: string) {
+    setExpenseDate(next);
+    if (!installmentsCustom.current) {
+      setInstallments((prev) => (prev.length === 1 ? [{ dueDate: next, amountOriginal: prev[0].amountOriginal }] : prev));
+    }
+  }
+
+  function updateInstallment(index: number, patch: Partial<{ dueDate: string; amountOriginal: string }>) {
+    installmentsCustom.current = true;
+    setInstallments((prev) => prev.map((installment, i) => (i === index ? { ...installment, ...patch } : installment)));
+  }
+
+  function addInstallment() {
+    installmentsCustom.current = true;
+    setInstallments((prev) => (prev.length >= 24 ? prev : [...prev, { dueDate: expenseDate, amountOriginal: '' }]));
+  }
+
+  function removeInstallment(index: number) {
+    installmentsCustom.current = true;
+    setInstallments((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== index) : prev));
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -530,6 +625,45 @@ function ExpenseFormModal({
         return;
       }
     }
+    let payable: { supplierId: string; invoiceNumber: string; installments: Array<{ dueDate: string; amountOriginal: string }> } | undefined;
+    if (isCxp) {
+      if (!supplierId) {
+        setError('Selecciona un proveedor.');
+        return;
+      }
+      if (!invoiceNumber.trim()) {
+        setError('El número de factura es obligatorio.');
+        return;
+      }
+      if (installments.length === 0) {
+        setError('Agrega al menos una cuota.');
+        return;
+      }
+      for (const installment of installments) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(installment.dueDate) || installment.dueDate < expenseDate) {
+          setError('Cada cuota debe tener una fecha de vencimiento válida y no anterior a la fecha del gasto.');
+          return;
+        }
+        if (!moneyPattern.test(installment.amountOriginal.trim()) || Number(installment.amountOriginal) <= 0) {
+          setError('Cada cuota debe tener un monto mayor que cero con hasta 2 decimales.');
+          return;
+        }
+      }
+      const totalCents = Math.round(Number(amountOriginal) * 100);
+      const sumCents = installments.reduce((sum, installment) => sum + Math.round(Number(installment.amountOriginal) * 100), 0);
+      if (sumCents !== totalCents) {
+        setError('La suma de las cuotas debe coincidir exactamente con el monto del gasto.');
+        return;
+      }
+      payable = {
+        supplierId: supplierId.trim(),
+        invoiceNumber: invoiceNumber.trim(),
+        installments: installments.map((installment) => ({
+          dueDate: installment.dueDate,
+          amountOriginal: installment.amountOriginal.trim(),
+        })),
+      };
+    }
     setSubmitting(true);
     try {
       let receiptImageUrl: string | null = null;
@@ -548,6 +682,7 @@ function ExpenseFormModal({
         currency,
         amountOriginal: amountOriginal.trim(),
         receiptImageUrl,
+        ...(payable ? { payable } : {}),
       });
       onSaved();
     } catch (err) {
@@ -589,11 +724,11 @@ function ExpenseFormModal({
           </div>
           <div className="field">
             <label htmlFor="expense-date">Fecha del gasto</label>
-            <input id="expense-date" type="date" value={expenseDate} onChange={(event) => setExpenseDate(event.target.value)} required />
+            <input id="expense-date" type="date" value={expenseDate} onChange={(event) => handleExpenseDateChange(event.target.value)} required />
           </div>
           <div className="field">
             <label htmlFor="expense-payment">Forma de pago</label>
-            <select id="expense-payment" value={paymentIndex} onChange={(event) => setPaymentIndex(Number(event.target.value))}>
+            <select id="expense-payment" value={paymentIndex} onChange={(event) => handlePaymentIndexChange(Number(event.target.value))}>
               {availablePayments.map((option, index) => (
                 <option key={option.code} value={index}>{option.label}</option>
               ))}
@@ -606,7 +741,7 @@ function ExpenseFormModal({
           </div>
           <div className="field">
             <label htmlFor="expense-amount">Monto ({currency})</label>
-            <input id="expense-amount" inputMode="decimal" placeholder="0.00" value={amountOriginal} onChange={(event) => setAmountOriginal(event.target.value)} required />
+            <input id="expense-amount" inputMode="decimal" placeholder="0.00" value={amountOriginal} onChange={(event) => handleAmountChange(event.target.value)} required />
           </div>
           {!payment.currency && (
             <div className="field">
@@ -623,6 +758,51 @@ function ExpenseFormModal({
             <span className="field-hint">JPEG o WebP, máximo 2 MB. Se guarda de forma privada.</span>
           </div>
         </div>
+        {isCxp && (
+          <div className="field">
+            <label htmlFor="expense-supplier">Proveedor</label>
+            <select id="expense-supplier" value={supplierId} onChange={(event) => setSupplierId(event.target.value)} required>
+              <option value="">Selecciona un proveedor</option>
+              {suppliers.map((supplier) => (
+                <option key={supplier.id} value={supplier.id}>{supplier.code} · {supplier.name}</option>
+              ))}
+            </select>
+            {suppliersLoaded && suppliers.length === 0 && (
+              <span className="field-hint">Crea un proveedor en la pestaña Proveedores.</span>
+            )}
+          </div>
+        )}
+        {isCxp && (
+          <div className="field">
+            <label htmlFor="expense-invoice">Número de factura</label>
+            <input id="expense-invoice" value={invoiceNumber} onChange={(event) => setInvoiceNumber(event.target.value)} maxLength={60} placeholder="Factura del proveedor" required />
+          </div>
+        )}
+        {isCxp && (
+          <div className="field">
+            <label>Cuotas de pago</label>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {installments.map((installment, index) => (
+                <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.3fr) minmax(0, 1fr) auto', gap: 8, alignItems: 'center' }}>
+                  <input type="date" value={installment.dueDate} onChange={(event) => updateInstallment(index, { dueDate: event.target.value })} aria-label={`Vencimiento cuota ${index + 1}`} />
+                  <input inputMode="decimal" placeholder="0.00" value={installment.amountOriginal} onChange={(event) => updateInstallment(index, { amountOriginal: event.target.value })} aria-label={`Monto cuota ${index + 1}`} />
+                  {installments.length > 1 && (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => removeInstallment(index)} aria-label={`Eliminar cuota ${index + 1}`}>
+                      <Icon name="x" size={14} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={addInstallment} disabled={installments.length >= 24}>
+                <Icon name="plus" size={14} />
+                Agregar cuota
+              </button>
+            </div>
+            <span className="field-hint">Máximo 24 cuotas. La suma debe coincidir exactamente con el monto del gasto.</span>
+          </div>
+        )}
         <div className="field">
           <label htmlFor="expense-description">Descripción</label>
           <textarea id="expense-description" rows={3} maxLength={300} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Detalle del gasto, proveedor o referencia" required />
