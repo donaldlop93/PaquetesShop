@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   api,
   ApiError,
@@ -109,6 +109,7 @@ export function PayablesPanel({
   const [payables, setPayables] = useState<Payable[]>([]);
   const [loading, setLoading] = useState(true);
   const [paymentFor, setPaymentFor] = useState<Payable | null>(null);
+  const paymentKeys = useRef(new Map<string, string>());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -129,6 +130,13 @@ export function PayablesPanel({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const openPayment = (payable: Payable) => {
+    if (!paymentKeys.current.has(payable.id)) {
+      paymentKeys.current.set(payable.id, crypto.randomUUID());
+    }
+    setPaymentFor(payable);
+  };
 
   return (
     <section className="panel">
@@ -192,7 +200,7 @@ export function PayablesPanel({
                     </td>
                     <td className="cell-actions">
                       {(payable.status === 'OPEN' || payable.status === 'PARTIAL') && (
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPaymentFor(payable)}>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => openPayment(payable)}>
                           Pago
                         </button>
                       )}
@@ -210,8 +218,10 @@ export function PayablesPanel({
           role={role}
           branchId={branchId}
           payable={paymentFor}
+          idempotencyKey={paymentKeys.current.get(paymentFor.id)!}
           onClose={() => setPaymentFor(null)}
           onPaid={(message) => {
+            paymentKeys.current.delete(paymentFor.id);
             setPaymentFor(null);
             onNotice(message);
             void load();
@@ -228,6 +238,7 @@ export function PayablePaymentModal({
   role,
   branchId,
   payable,
+  idempotencyKey,
   onClose,
   onPaid,
   onUnauthorized,
@@ -236,6 +247,7 @@ export function PayablePaymentModal({
   role: string;
   branchId: string;
   payable: Payable;
+  idempotencyKey: string;
   onClose: () => void;
   onPaid: (message: string) => void;
   onUnauthorized: () => void;
@@ -252,7 +264,6 @@ export function PayablePaymentModal({
   const [paymentDate, setPaymentDate] = useState(nicaraguaTodayDateOnly());
   const [amountOriginal, setAmountOriginal] = useState(balanceOriginal);
   const [reference, setReference] = useState('');
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [cashSession, setCashSession] = useState<CashSession | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);

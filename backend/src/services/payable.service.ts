@@ -320,7 +320,6 @@ export async function createPayablePayment(
       where: { idempotencyKey: input.idempotencyKey },
       include: {
         allocations: { include: { installment: { select: { installmentNumber: true } } } },
-        payable: { select: { branchId: true } },
       },
     });
     if (existing) {
@@ -348,6 +347,9 @@ export async function createPayablePayment(
           reference,
         });
       if (!same) throw new HttpError(409, 'IDEMPOTENCY_CONFLICT');
+      if (existing.currency !== account.currency) {
+        throw new HttpError(422, 'PAYMENT_CURRENCY_MISMATCH');
+      }
       return { payment: existing, replayed: true };
     }
 
