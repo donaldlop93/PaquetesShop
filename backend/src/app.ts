@@ -5,6 +5,8 @@ import { getPrisma } from './db/prisma.js';
 import { errorHandler } from './http/errors.js';
 import { createGlobalLimiter, createPublicLimiter } from './middleware/rateLimit.js';
 import { createPublicRouter } from './routes/public.routes.js';
+import { createWhatsappRouter } from './routes/whatsapp.routes.js';
+import type { WhatsappConfig } from './services/whatsapp.service.js';
 import { createAccountRouter } from './routes/account.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import type { CargoTrackConfig } from './integrations/cargotrack-client.js';
@@ -39,6 +41,7 @@ export interface AppOptions {
   cargotrackFetch?: typeof fetch;
   uploadDir?: string;
   overageIncomeHoldDays?: number;
+  whatsapp?: WhatsappConfig;
 }
 
 export interface AppLocals {
@@ -49,6 +52,7 @@ export interface AppLocals {
   cargotrackFetch?: typeof fetch;
   uploadDir: string;
   overageIncomeHoldDays: number;
+  whatsapp?: WhatsappConfig;
 }
 
 export function createApp(options: AppOptions = {}): express.Express {
@@ -64,10 +68,18 @@ export function createApp(options: AppOptions = {}): express.Express {
     cargotrackFetch: options.cargotrackFetch,
     uploadDir: options.uploadDir ?? process.env.UPLOAD_DIR ?? path.resolve(process.cwd(), 'uploads'),
     overageIncomeHoldDays: options.overageIncomeHoldDays ?? 30,
+    whatsapp: options.whatsapp,
   };
   app.locals.appDeps = locals;
 
-  app.use(express.json({ limit: '1mb' }));
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        (req as typeof req & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+      },
+    }),
+  );
 
   app.get('/api/v1/health', (_req, res) => {
     res.status(200).json({ ok: true });
@@ -75,6 +87,7 @@ export function createApp(options: AppOptions = {}): express.Express {
 
   app.use('/api/v1', createGlobalLimiter());
   app.use('/api/v1/public', createPublicLimiter(), createPublicRouter(locals));
+  app.use('/api/v1/webhooks', createWhatsappRouter(locals));
   if (locals.jwtSecret) {
     app.use('/api/v1/auth', createAuthRouter(locals));
     app.use('/api/v1/branches', createBranchRouter(locals));
