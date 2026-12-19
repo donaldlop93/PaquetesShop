@@ -132,7 +132,7 @@ export function App() {
       />
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="brand-lockup light">
-          <img src="/logo-paquetes.svg" alt="Paquetes Jinotega" className="brand-logo" />
+          <img src="/logo-paquetes.svg?v=2" alt="Paquetes Jinotega" className="brand-logo" />
           <div>
             <strong>Paquetes Jinotega</strong>
             <span>Operación integral</span>

@@ -35,7 +35,7 @@ export function LoginPage({ onLogin }: { onLogin: (session: LoginResponse) => vo
     <main className="login-page">
       <section className="login-brand">
         <div className="brand-lockup light">
-          <img src="/logo-paquetes.svg" alt="Paquetes Jinotega" className="brand-logo" />
+          <img src="/logo-paquetes.svg?v=2" alt="Paquetes Jinotega" className="brand-logo" />
           <div>
             <strong>Paquetes Jinotega</strong>
             <span>Operación integral</span>

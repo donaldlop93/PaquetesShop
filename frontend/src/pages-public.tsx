@@ -60,7 +60,7 @@ export function PublicTrackingPage() {
     <div className="public-page">
       <header className="public-header">
         <div className="brand-lockup light">
-          <img src="/logo-paquetes.svg" alt="Paquetes Jinotega" className="brand-logo" />
+          <img src="/logo-paquetes.svg?v=2" alt="Paquetes Jinotega" className="brand-logo" />
           <div>
             <strong>Paquetes Jinotega</strong>
             <span>Rastreo de paquetes</span>
@@ -150,7 +150,7 @@ export function PublicReceiptPage({ token }: { token: string }) {
     <div className="public-page">
       <header className="public-header">
         <div className="brand-lockup light">
-          <img src="/logo-paquetes.svg" alt="Paquetes Jinotega" className="brand-logo" />
+          <img src="/logo-paquetes.svg?v=2" alt="Paquetes Jinotega" className="brand-logo" />
           <div>
             <strong>Paquetes Jinotega</strong>
             <span>Comprobante digital</span>
