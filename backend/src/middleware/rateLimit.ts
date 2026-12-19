@@ -25,6 +25,14 @@ export function createLoginLimiter() {
   });
 }
 
+export function createLockerLimiter() {
+  return rateLimit({
+    ...limiterOptions,
+    windowMs: 60 * 1000,
+    limit: 10,
+  });
+}
+
 export function createPublicLimiter() {
   return rateLimit({
     ...limiterOptions,

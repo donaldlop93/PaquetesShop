@@ -1366,7 +1366,30 @@ export interface PublicReceiptResponse {
   };
 }
 
+export interface LockerRequestResponse {
+  request: {
+    id: string;
+    fullName: string;
+    phone: string;
+    status: string;
+    boxNumber: string | null;
+    createdAt: string;
+  };
+  duplicated: boolean;
+  message: string;
+}
+
 export const publicApi = {
+  async requestLocker(input: { fullName: string; phone: string; email?: string | null; address?: string | null; notes?: string | null }): Promise<LockerRequestResponse> {
+    const response = await fetch('/api/v1/public/lockers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new ApiError(response.status, data?.error ?? 'REQUEST_FAILED');
+    return data as LockerRequestResponse;
+  },
   async track(code: string): Promise<PublicTrackingResponse> {
     const response = await fetch(`/api/v1/public/tracking/${encodeURIComponent(code)}`);
     const data = await response.json().catch(() => null);

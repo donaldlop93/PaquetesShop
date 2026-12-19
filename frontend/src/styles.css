@@ -2811,3 +2811,9 @@ a {
 }
 .public-receipt-actions { margin: 16px 0; display: flex; gap: 10px; }
 .batch-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 10px 14px; margin: 0 0 12px; font-size: 13px; color: #7c2d12; }
+.pj-locker-main { max-width: 680px; margin: 0 auto; padding: 42px 18px 70px; }
+.pj-locker-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 28px; box-shadow: 0 18px 42px rgba(14,38,58,.08); }
+.pj-locker-card h1 { color: #0e263a; letter-spacing: -.03em; margin: 4px 0 10px; }
+.pj-locker-card > p { color: #556477; line-height: 1.6; }
+.pj-locker-form { display: grid; gap: 14px; margin-top: 20px; }
+.pj-locker-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }

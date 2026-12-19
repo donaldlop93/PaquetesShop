@@ -3,7 +3,8 @@ import express from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { getPrisma } from './db/prisma.js';
 import { errorHandler } from './http/errors.js';
-import { createGlobalLimiter, createPublicLimiter } from './middleware/rateLimit.js';
+import { createGlobalLimiter, createLockerLimiter, createPublicLimiter } from './middleware/rateLimit.js';
+import { createLockerAdminRouter, createLockerRouter } from './routes/locker.routes.js';
 import { createPublicRouter } from './routes/public.routes.js';
 import { createWhatsappRouter } from './routes/whatsapp.routes.js';
 import { createCargotrackAccountWebhookRouter } from './routes/cargotrackAccountWebhook.routes.js';
@@ -91,6 +92,7 @@ export function createApp(options: AppOptions = {}): express.Express {
   });
 
   app.use('/api/v1', createGlobalLimiter());
+  app.use('/api/v1/public/lockers', createLockerLimiter(), createLockerRouter(locals));
   app.use('/api/v1/public', createPublicLimiter(), createPublicRouter(locals));
   app.use('/api/v1/webhooks', createWhatsappRouter(locals));
   app.use('/api/v1/webhooks', createCargotrackAccountWebhookRouter(locals));
@@ -114,6 +116,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     app.use('/api/v1/payments', createPaymentRouter(locals));
     app.use('/api/v1/reports', createReportsRouter(locals));
     app.use('/api/v1/dashboard', createDashboardRouter(locals));
+    app.use('/api/v1/admin/locker-requests', createLockerAdminRouter(locals));
     app.use('/api/v1/admin', createSettingsRouter(locals));
     app.use('/api/v1/delivery-zones', createDeliveryZoneRouter(locals));
     app.use('/api/v1/delivery-runs', createDeliveryRunRouter(locals));

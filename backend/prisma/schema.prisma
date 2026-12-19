@@ -1188,6 +1188,24 @@ model PayrollItem {
   @@index([employeeId])
 }
 
+model LockerRequest {
+  id            String    @id @default(cuid())
+  fullName      String
+  phone         String
+  email         String?
+  address       String?
+  notes         String?
+  status        String    @default("PENDING_REVIEW")
+  boxNumber     String?
+  customerId    String?
+  processedById String?
+  processedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([phone])
+}
+
 model CargotrackAccountRequest {
   id                     String    @id @default(cuid())
   externalTransactionId  String    @unique

@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { publicApi, ApiError } from './api';
 import { Icon } from './components/Icon';
+import { describeError } from './lib/format';
 
 const WHATSAPP_URL = 'https://wa.me/50558621714';
 const BRANCH_ADDRESS = '3XVW+MW5, 3ra Avenida Noreste, Jinotega, Nicaragua';
@@ -77,7 +79,7 @@ export function PublicWebsitePage() {
                 <li><span>✓</span> Motomandados y encomiendas</li>
               </ul>
               <div className="pj-hero-actions">
-                <a className="pj-btn pj-btn-orange pj-btn-lg" href={WHATSAPP_URL} target="_blank" rel="noreferrer">Solicitar casillero <span>→</span></a>
+                <a className="pj-btn pj-btn-orange pj-btn-lg" href="/registro-casillero">Solicitar casillero <span>→</span></a>
                 <a className="pj-btn pj-btn-ghost pj-btn-lg" href="/rastreo"><Icon name="search" size={18} /> Rastrear paquete</a>
               </div>
             </div>
@@ -243,6 +245,109 @@ export function PublicWebsitePage() {
         <span><Icon name="phone" size={18} /></span>
         <div><strong>¿Necesitas ayuda?</strong><small>Escríbenos</small></div>
       </a>
+    </div>
+  );
+}
+
+export function PublicLockerPage() {
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [address, setAddress] = useState('');
+  const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<{ message: string; status: string; duplicated: boolean } | null>(null);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    if (fullName.trim().length < 2 || phone.trim().length < 8) {
+      setError('Ingresa tu nombre completo y un teléfono válido.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const result = await publicApi.requestLocker({
+        fullName: fullName.trim(),
+        phone: phone.trim(),
+        email: email.trim() || null,
+        address: address.trim() || null,
+        notes: notes.trim() || null,
+      });
+      setSuccess({ message: result.message, status: result.request.status, duplicated: result.duplicated });
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'INVALID_PHONE') {
+        setError('Ingresa un teléfono válido de Nicaragua (8 dígitos).');
+      } else {
+        setError(describeError(err, { TOO_MANY_REQUESTS: 'Demasiadas solicitudes. Espera un minuto.' }, 'No se pudo enviar la solicitud. Intenta de nuevo.'));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="pj-site">
+      <header className="pj-header">
+        <a href="/" className="pj-logo-link" aria-label="Paquetes Jinotega inicio">
+          <img src="/logo-paquetes.svg?v=2" alt="Paquetes Jinotega" />
+        </a>
+        <div className="pj-header-actions">
+          <a className="pj-btn pj-btn-outline" href="/">Volver al inicio</a>
+          <a className="pj-btn pj-btn-orange" href={WHATSAPP_URL} target="_blank" rel="noreferrer">WhatsApp</a>
+        </div>
+      </header>
+      <main className="pj-locker-main">
+        <section className="pj-locker-card">
+          {success ? (
+            <>
+              <p className="pj-eyebrow">Solicitud recibida</p>
+              <h1>{success.duplicated ? 'Ya teníamos tu solicitud' : 'Tu solicitud fue registrada'}</h1>
+              <p>{success.message}</p>
+              <p className="pj-small">Estado: {success.status === 'PENDING_PROVIDER' ? 'Pendiente de activación automática' : 'Pendiente de revisión por nuestro equipo'}.</p>
+              <div className="pj-locker-actions">
+                <a className="pj-btn pj-btn-orange" href={WHATSAPP_URL} target="_blank" rel="noreferrer">Escribir por WhatsApp</a>
+                <a className="pj-btn pj-btn-outline" href="/">Volver al inicio</a>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="pj-eyebrow">Casillero Miami</p>
+              <h1>Solicita tu casillero</h1>
+              <p>Déjanos tus datos. Nuestro equipo de Jinotega revisará tu solicitud y te contactará por WhatsApp para asignarte tu casillero.</p>
+              <form className="pj-locker-form" onSubmit={handleSubmit}>
+                {error && <p className="alert alert-error" role="alert">{error}</p>}
+                <div className="field">
+                  <label htmlFor="locker-name">Nombre completo *</label>
+                  <input id="locker-name" value={fullName} onChange={(event) => setFullName(event.target.value)} maxLength={120} required />
+                </div>
+                <div className="form-grid two">
+                  <div className="field">
+                    <label htmlFor="locker-phone">WhatsApp / teléfono *</label>
+                    <input id="locker-phone" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="88881234" maxLength={30} required />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="locker-email">Correo electrónico</label>
+                    <input id="locker-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={160} />
+                  </div>
+                </div>
+                <div className="field">
+                  <label htmlFor="locker-address">Dirección en Nicaragua</label>
+                  <input id="locker-address" value={address} onChange={(event) => setAddress(event.target.value)} maxLength={300} />
+                </div>
+                <div className="field">
+                  <label htmlFor="locker-notes">Notas (opcional)</label>
+                  <textarea id="locker-notes" rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} />
+                </div>
+                <button type="submit" className="pj-btn pj-btn-orange pj-btn-block" disabled={submitting}>
+                  {submitting ? 'Enviando solicitud…' : 'Enviar solicitud'}
+                </button>
+              </form>
+            </>
+          )}
+        </section>
+      </main>
     </div>
   );
 }
