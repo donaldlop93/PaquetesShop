@@ -111,6 +111,61 @@ describe('api client', () => {
     });
   });
 
+  it('manages branches and users with the expected endpoints and payloads', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ branches: [{ id: 'b1', code: 'JIN', name: 'Jinotega', active: true, isMain: true }] }))
+      .mockResolvedValueOnce(jsonResponse({ branch: { id: 'b2', code: 'EST', name: 'Estelí', active: true, isMain: false } }, 201))
+      .mockResolvedValueOnce(jsonResponse({ branch: { id: 'b2', code: 'EST', name: 'Estelí', active: false, isMain: false } }))
+      .mockResolvedValueOnce(jsonResponse({ users: [{ id: 'u1', username: 'admin', role: 'ADMIN', isActive: true, branches: [] }] }))
+      .mockResolvedValueOnce(jsonResponse({ user: { id: 'u2', username: 'cajero', role: 'CAJERO', isActive: true, branches: [] } }, 201))
+      .mockResolvedValueOnce(jsonResponse({ user: { id: 'u2', username: 'cajero', role: 'CAJERO', isActive: false, branches: [] } }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const branches = await api.listBranches('token-123');
+    expect(branches.branches[0].id).toBe('b1');
+    await api.createBranch('token-123', {
+      code: 'EST',
+      name: 'Estelí',
+      address: 'Calle Central',
+      phone: '555-0100',
+      latitude: 13.0919,
+      longitude: -86.355,
+      geofenceRadiusM: 120,
+      isMain: false,
+    });
+    await api.updateBranch('token-123', 'b 2', { active: false });
+    const users = await api.listUsers('token-123');
+    expect(users.users[0].username).toBe('admin');
+    await api.createUser('token-123', {
+      username: 'cajero',
+      email: 'cajero@example.test',
+      fullName: 'Nuevo Cajero',
+      role: 'CAJERO',
+      password: 'Password1234!',
+      branchIds: ['b1'],
+    });
+    await api.updateUser('token-123', 'u 2', { isActive: false, branchIds: ['b1'] });
+    await api.resetUserPassword('token-123', 'u 2', 'NuevaClave123!');
+
+    const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(calls[0][0]).toBe('/api/v1/branches');
+    expect(calls[1][0]).toBe('/api/v1/branches');
+    expect(calls[1][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[1][1].body))).toMatchObject({ code: 'EST', geofenceRadiusM: 120 });
+    expect(calls[2][0]).toBe('/api/v1/branches/b%202');
+    expect(calls[2][1].method).toBe('PATCH');
+    expect(calls[3][0]).toBe('/api/v1/users');
+    expect(calls[4][0]).toBe('/api/v1/users');
+    expect(calls[4][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[4][1].body))).toMatchObject({ username: 'cajero', role: 'CAJERO', branchIds: ['b1'] });
+    expect(calls[5][0]).toBe('/api/v1/users/u%202');
+    expect(calls[5][1].method).toBe('PATCH');
+    expect(calls[6][0]).toBe('/api/v1/users/u%202/reset-password');
+    expect(JSON.parse(String(calls[6][1].body))).toEqual({ password: 'NuevaClave123!' });
+  });
+
   it('builds payment history and customer ledger queries', async () => {
     const fetchMock = vi
       .fn()

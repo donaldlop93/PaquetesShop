@@ -1,15 +1,15 @@
 import { useCallback, useMemo, useState } from 'react';
-import { type Branch, type LoginResponse } from './api';
+import { api, ApiError, type Branch, type LoginResponse } from './api';
 import { Icon, type IconName } from './components/Icon';
 import { ROLE_LABELS } from './lib/format';
 import { LoginPage } from './pages';
 import { AccountingView } from './views/AccountingView';
 import { CashView } from './views/CashView';
-import { ComingSoonView } from './views/ComingSoonView';
 import { CustomersView } from './views/CustomersView';
 import { DeliveriesView } from './views/DeliveriesView';
 import { DashboardView } from './views/DashboardView';
 import { PaymentsView } from './views/PaymentsView';
+import { SettingsView } from './views/SettingsView';
 import { ShipmentsView } from './views/ShipmentsView';
 
 type ViewId = 'dashboard' | 'customers' | 'shipments' | 'deliveries' | 'cash' | 'payments' | 'accounting' | 'settings';
@@ -35,27 +35,12 @@ const NAV_ITEMS: NavItem[] = [
 const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   dashboard: { title: 'Panel', subtitle: 'Resumen operativo de la sucursal' },
   customers: { title: 'Clientes', subtitle: 'Cartera global y datos de contacto' },
-  shipments: { title: 'Gu?as', subtitle: 'Registro y seguimiento de paquetes' },
+  shipments: { title: 'Guías', subtitle: 'Registro y seguimiento de paquetes' },
   deliveries: { title: 'Entregas', subtitle: 'Rutas, entregas y cobros en calle' },
   cash: { title: 'Caja', subtitle: 'Sesiones, arqueo ciego y gastos' },
-  payments: { title: 'Pagos', subtitle: 'Cobros mixtos, cr?dito y recibos' },
+  payments: { title: 'Pagos', subtitle: 'Cobros mixtos, crédito y recibos' },
   accounting: { title: 'Contabilidad', subtitle: 'Asientos, tasas y reportes' },
-  settings: { title: 'Configuraci?n', subtitle: 'Sucursales, usuarios y reglas' },
-};
-
-const COMING_SOON: Record<'accounting' | 'settings', { icon: IconName; title: string; description: string; features: string[] }> = {
-  accounting: {
-    icon: 'chart',
-    title: 'Contabilidad',
-    description: 'Asientos inmutables, tasas de cambio Soft-Guard y reportes financieros.',
-    features: ['Registro y reversi?n de asientos manuales', 'Tasa oficial BCN con alerta', 'Per?odos cerrados bloqueados', 'Balance de comprobaci?n'],
-  },
-  settings: {
-    icon: 'settings',
-    title: 'Configuraci?n',
-    description: 'Administraci?n de sucursales, usuarios, tarifas y reglas de descuento.',
-    features: ['Sucursales con geocerca', 'Usuarios y roles', 'Tarifas y descuentos', 'Cat?logo NIIF'],
-  },
+  settings: { title: 'Configuración', subtitle: 'Sucursales, usuarios y reglas' },
 };
 
 export function App() {
@@ -80,6 +65,23 @@ export function App() {
   const handleLogout = () => {
     handleUnauthorized();
   };
+
+  const handleBranchesChanged = useCallback(async () => {
+    if (!session) return;
+    try {
+      const result = await api.me(session.token);
+      setSession((previous) =>
+        previous ? { ...previous, user: result.user, branches: result.branches } : previous,
+      );
+      setActiveBranchId((current) => {
+        if (result.branches.some((branch) => branch.id === current)) return current;
+        const main = result.branches.find((branch) => branch.isMain) ?? result.branches[0];
+        return main?.id ?? '';
+      });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) handleUnauthorized();
+    }
+  }, [session, handleUnauthorized]);
 
   const allowedNav = useMemo(
     () => (session ? NAV_ITEMS.filter((item) => item.roles.includes(session.user.role)) : []),
@@ -125,9 +127,6 @@ export function App() {
             >
               <Icon name={item.icon} size={19} />
               <span>{item.label}</span>
-              {item.id === 'settings' && (
-                <span className="nav-soon">Pronto</span>
-              )}
             </button>
           ))}
         </nav>
@@ -242,7 +241,14 @@ export function App() {
               onUnauthorized={handleUnauthorized}
             />
           )}
-          {view === 'settings' && <ComingSoonView {...COMING_SOON.settings} />}
+          {view === 'settings' && session.user.role === 'ADMIN' && (
+            <SettingsView
+              token={session.token}
+              currentUserId={session.user.id}
+              onUnauthorized={handleUnauthorized}
+              onBranchesChanged={handleBranchesChanged}
+            />
+          )}
         </main>
       </div>
     </div>

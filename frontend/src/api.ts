@@ -6,6 +6,74 @@ export interface Branch {
   isMain: boolean;
 }
 
+export interface BranchDetail extends Branch {
+  address: string;
+  phone: string;
+  latitude: number;
+  longitude: number;
+  geofenceRadiusM: number;
+}
+
+export interface CreateBranchInput {
+  code: string;
+  name: string;
+  address: string;
+  phone: string;
+  latitude: number;
+  longitude: number;
+  geofenceRadiusM?: number;
+  isMain?: boolean;
+}
+
+export interface UpdateBranchInput {
+  code?: string;
+  name?: string;
+  address?: string;
+  phone?: string;
+  latitude?: number;
+  longitude?: number;
+  geofenceRadiusM?: number;
+  isMain?: boolean;
+  active?: boolean;
+}
+
+export interface ManagedUserBranch {
+  id: string;
+  code: string;
+  name: string;
+  active: boolean;
+  isMain: boolean;
+}
+
+export interface ManagedUser {
+  id: string;
+  username: string;
+  email: string;
+  fullName: string;
+  role: string;
+  isActive: boolean;
+  lastLoginAt: string | null;
+  branches: ManagedUserBranch[];
+}
+
+export interface CreateUserInput {
+  username: string;
+  email: string;
+  fullName: string;
+  role: string;
+  password: string;
+  branchIds: string[];
+}
+
+export interface UpdateUserInput {
+  username?: string;
+  email?: string;
+  fullName?: string;
+  role?: string;
+  isActive?: boolean;
+  branchIds?: string[];
+}
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -580,8 +648,26 @@ export const api = {
   me(token: string): Promise<MeResponse> {
     return request<MeResponse>('/api/v1/auth/me', { method: 'GET' }, token);
   },
-  listBranches(token: string): Promise<{ branches: Branch[] }> {
+  listBranches(token: string): Promise<{ branches: BranchDetail[] }> {
     return request('/api/v1/branches', { method: 'GET' }, token);
+  },
+  createBranch(token: string, input: CreateBranchInput): Promise<{ branch: BranchDetail }> {
+    return post('/api/v1/branches', token, input);
+  },
+  updateBranch(token: string, id: string, input: UpdateBranchInput): Promise<{ branch: BranchDetail }> {
+    return patch(`/api/v1/branches/${encodeURIComponent(id)}`, token, input);
+  },
+  listUsers(token: string): Promise<{ users: ManagedUser[] }> {
+    return request('/api/v1/users', { method: 'GET' }, token);
+  },
+  createUser(token: string, input: CreateUserInput): Promise<{ user: ManagedUser }> {
+    return post('/api/v1/users', token, input);
+  },
+  updateUser(token: string, id: string, input: UpdateUserInput): Promise<{ user: ManagedUser }> {
+    return patch(`/api/v1/users/${encodeURIComponent(id)}`, token, input);
+  },
+  resetUserPassword(token: string, id: string, password: string): Promise<{ ok: boolean }> {
+    return post(`/api/v1/users/${encodeURIComponent(id)}/reset-password`, token, { password });
   },
   listCustomers(token: string, search?: string): Promise<{ customers: Customer[]; total: number }> {
     const query = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
