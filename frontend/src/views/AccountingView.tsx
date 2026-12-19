@@ -33,6 +33,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   ACCOUNTING_PERIOD_CLOSED: 'El período contable está cerrado y no acepta movimientos.',
   JOURNAL_ENTRY_NOT_FOUND: 'El asiento ya no existe.',
   JOURNAL_ENTRY_ALREADY_REVERSED: 'El asiento ya fue reversado.',
+  JOURNAL_ENTRY_NOT_POSTED: 'Solo se puede reversar un asiento contabilizado.',
   EXCHANGE_RATE_NOT_FOUND: 'No hay una tasa de cambio registrada.',
   TOO_MANY_REQUESTS: 'Demasiadas solicitudes. Espera un momento.',
 };
@@ -114,17 +115,21 @@ export function AccountingView({ token, branchId, branchName, onUnauthorized }: 
 
   const ratesRequestRef = useRef(0);
   const entriesRequestRef = useRef(0);
+  const detailRequestRef = useRef(0);
+  const branchRef = useRef(branchId);
+  branchRef.current = branchId;
 
   const loadRates = useCallback(async () => {
     const requestId = ++ratesRequestRef.current;
     try {
-      const [today, history] = await Promise.all([
-        api.getExchangeRateToday(token),
-        api.listExchangeRates(token),
-      ]);
+      const todayPromise = api.getExchangeRateToday(token).catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      });
+      const [today, history] = await Promise.all([todayPromise, api.listExchangeRates(token)]);
       if (requestId !== ratesRequestRef.current) return;
-      setRateToday(today.exchangeRate);
-      setRateStale(today.rateStaleAlert);
+      setRateToday(today?.exchangeRate ?? null);
+      setRateStale(today?.rateStaleAlert ?? false);
       setRates(history.exchangeRates);
     } catch (err) {
       if (handleAuthError(err, onUnauthorized)) return;
@@ -149,6 +154,7 @@ export function AccountingView({ token, branchId, branchName, onUnauthorized }: 
         if (handleAuthError(err, onUnauthorized)) return;
         if (requestId !== entriesRequestRef.current) return;
         setEntries([]);
+        setEntriesPagination({ page: 1, limit: 10, total: 0, pages: 0 });
         setEntriesError(describeError(err, ERROR_MESSAGES, 'No se pudieron cargar los asientos.'));
       } finally {
         if (requestId === entriesRequestRef.current) setEntriesLoading(false);
@@ -162,6 +168,13 @@ export function AccountingView({ token, branchId, branchName, onUnauthorized }: 
   }, [loadRates]);
 
   useEffect(() => {
+    detailRequestRef.current += 1;
+    setDetail(null);
+    setDetailLoading(false);
+    setReverseMode(false);
+    setCreateOpen(false);
+    setEntries([]);
+    setEntriesPagination({ page: 1, limit: 10, total: 0, pages: 0 });
     setEntriesPage(1);
     void loadEntries(1);
   }, [loadEntries]);
@@ -222,27 +235,33 @@ export function AccountingView({ token, branchId, branchName, onUnauthorized }: 
   }
 
   async function openDetail(id: string) {
+    const requestId = ++detailRequestRef.current;
+    const submittedBranchId = branchId;
     setDetailLoading(true);
     setEntriesError(null);
     setReverseMode(false);
     try {
       const response = await api.getJournalEntry(token, id);
+      if (requestId !== detailRequestRef.current || branchRef.current !== submittedBranchId) return;
       setDetail(response.journalEntry);
       setReverseDate(nicaraguaTodayDateOnly());
     } catch (err) {
       if (handleAuthError(err, onUnauthorized)) return;
+      if (requestId !== detailRequestRef.current || branchRef.current !== submittedBranchId) return;
       setEntriesError(describeError(err, ERROR_MESSAGES, 'No se pudo abrir el asiento.'));
     } finally {
-      setDetailLoading(false);
+      if (requestId === detailRequestRef.current) setDetailLoading(false);
     }
   }
 
   async function handleReverse() {
     if (!detail) return;
+    const submittedBranchId = branchId;
     setReverseBusy(true);
     setEntriesError(null);
     try {
       const response = await api.reverseJournalEntry(token, detail.id, { entryDate: reverseDate });
+      if (branchRef.current !== submittedBranchId) return;
       setDetail(null);
       setReverseMode(false);
       setNotice(
@@ -251,6 +270,16 @@ export function AccountingView({ token, branchId, branchName, onUnauthorized }: 
       await loadEntries(entriesPage);
     } catch (err) {
       if (handleAuthError(err, onUnauthorized)) return;
+      if (branchRef.current !== submittedBranchId) return;
+      if (
+        err instanceof ApiError &&
+        (err.code === 'JOURNAL_ENTRY_ALREADY_REVERSED' || err.code === 'JOURNAL_ENTRY_NOT_POSTED')
+      ) {
+        detailRequestRef.current += 1;
+        setDetail(null);
+        setReverseMode(false);
+        await loadEntries(entriesPage);
+      }
       setEntriesError(describeError(err, ERROR_MESSAGES, 'No se pudo reversar el asiento.'));
     } finally {
       setReverseBusy(false);
@@ -625,12 +654,14 @@ export function AccountingView({ token, branchId, branchName, onUnauthorized }: 
 
       {createOpen && (
         <JournalEntryModal
+          key={branchId}
           token={token}
           branchId={branchId}
           accounts={postableAccounts}
           onUnauthorized={onUnauthorized}
           onClose={() => setCreateOpen(false)}
           onCreated={(created) => {
+            if (branchRef.current !== branchId) return;
             setCreateOpen(false);
             setNotice(`Asiento ${created.entryNumber} creado correctamente.`);
             setEntriesPage(1);

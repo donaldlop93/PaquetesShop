@@ -276,7 +276,6 @@ export function DashboardView({
           <div className="next-modules">
             <p className="eyebrow">Próximos módulos</p>
             <div className="chip-row">
-              <span className="chip">Contabilidad</span>
               <span className="chip">Entregas</span>
               <span className="chip">Reportes</span>
               <span className="chip">Configuración</span>

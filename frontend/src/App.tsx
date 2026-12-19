@@ -148,7 +148,7 @@ export function App() {
             >
               <Icon name={item.icon} size={19} />
               <span>{item.label}</span>
-              {['deliveries', 'accounting', 'settings'].includes(item.id) && (
+              {['deliveries', 'settings'].includes(item.id) && (
                 <span className="nav-soon">Pronto</span>
               )}
             </button>
