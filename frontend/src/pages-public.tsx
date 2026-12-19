@@ -15,8 +15,8 @@ import {
 } from './lib/format';
 
 function publicError(err: unknown): string {
-  if (err instanceof ApiError && err.status === 404) return 'No se encontrÃ³ el paquete o comprobante. Revisa el cÃ³digo.';
-  if (err instanceof ApiError && err.status === 429) return 'Demasiadas consultas. Espera un minuto e intÃ©ntalo de nuevo.';
+  if (err instanceof ApiError && err.status === 404) return 'No se encontró el paquete o comprobante. Revisa el código.';
+  if (err instanceof ApiError && err.status === 429) return 'Demasiadas consultas. Espera un minuto e inténtalo de nuevo.';
   return describeError(err, {}, 'No se pudo consultar en este momento.');
 }
 
@@ -31,7 +31,7 @@ export function PublicTrackingPage() {
   async function search(rawCode: string) {
     const trimmed = rawCode.trim();
     if (!trimmed) {
-      setError('Ingresa un cÃ³digo de guÃ­a o WR.');
+      setError('Ingresa un código de guía o WR.');
       return;
     }
     setLoading(true);
@@ -70,17 +70,17 @@ export function PublicTrackingPage() {
       <main className="public-content">
         <section className="public-card">
           <h1>Rastrea tu paquete</h1>
-          <p className="muted">Consulta con tu guÃ­a PJ, nÃºmero WR o tracking de tienda. No mostramos datos personales.</p>
+          <p className="muted">Consulta con tu guía PJ, número WR o tracking de tienda. No mostramos datos personales.</p>
           <form className="public-search" onSubmit={handleSubmit}>
             <input
-              aria-label="CÃ³digo de rastreo"
+              aria-label="Código de rastreo"
               value={code}
               onChange={(event) => setCode(event.target.value)}
               placeholder="PJ-AIR-00001, WR-... o tracking"
               maxLength={80}
             />
             <button type="submit" className="btn btn-primary" disabled={loading}>
-              {loading ? 'Consultandoâ€¦' : 'Rastrear'}
+              {loading ? 'Consultando…' : 'Rastrear'}
             </button>
           </form>
           {error && <p className="alert alert-error" role="alert">{error}</p>}
@@ -88,7 +88,7 @@ export function PublicTrackingPage() {
             <div className="public-result">
               {result.warehouseReceipt && (
                 <p className="muted">
-                  WR <strong>{result.warehouseReceipt.number}</strong> Â· {result.warehouseReceipt.pieces} pieza(s) Â·{' '}
+                  WR <strong>{result.warehouseReceipt.number}</strong> · {result.warehouseReceipt.pieces} pieza(s) ·{' '}
                   {result.warehouseReceipt.grossWeightLb} lb
                 </p>
               )}
@@ -98,7 +98,7 @@ export function PublicTrackingPage() {
                     <div>
                       <h2>{shipment.trackingCode}</h2>
                       <p className="muted">
-                        {(MODALITY_LABELS[shipment.modality] ?? shipment.modality)} Â· {shipment.weightLb} lb
+                        {(MODALITY_LABELS[shipment.modality] ?? shipment.modality)} · {shipment.weightLb} lb
                       </p>
                     </div>
                     <span className={`badge ${statusTone(shipment.status)}`}>{shipmentStatusLabel(shipment.status)}</span>
@@ -159,7 +159,7 @@ export function PublicReceiptPage({ token }: { token: string }) {
       </header>
       <main className="public-content">
         <section className="public-card">
-          {loading && <div className="loading-block">Cargando comprobanteâ€¦</div>}
+          {loading && <div className="loading-block">Cargando comprobante…</div>}
           {error && <p className="alert alert-error" role="alert">{error}</p>}
           {receipt && (
             <>
@@ -168,7 +168,7 @@ export function PublicReceiptPage({ token }: { token: string }) {
               <div className="public-shipment">
                 {receipt.shipments.map((shipment) => (
                   <p key={shipment.trackingCode}>
-                    <strong>{shipment.trackingCode}</strong> Â· {shipment.weightLb} lb Â·{' '}
+                    <strong>{shipment.trackingCode}</strong> · {shipment.weightLb} lb ·{' '}
                     {shipmentStatusLabel(shipment.status)}
                   </p>
                 ))}
@@ -190,7 +190,7 @@ export function PublicReceiptPage({ token }: { token: string }) {
                   <><dt>Entregado</dt><dd>{formatDateTime(receipt.deliveredAt)}</dd></>
                 )}
               </dl>
-              <p className="muted">Comprobante interno de pago. No es factura electrÃ³nica DGI.</p>
+              <p className="muted">Comprobante interno de pago. No es factura electrónica DGI.</p>
             </>
           )}
         </section>
