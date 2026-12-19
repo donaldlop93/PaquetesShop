@@ -1,6 +1,9 @@
 import express from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { getPrisma } from './db/prisma.js';
+import { errorHandler } from './http/errors.js';
+import { createGlobalLimiter } from './middleware/rateLimit.js';
+import { createAuthRouter } from './routes/auth.routes.js';
 
 export interface AppOptions {
   prisma?: PrismaClient;
@@ -31,6 +34,14 @@ export function createApp(options: AppOptions = {}): express.Express {
   app.get('/api/v1/health', (_req, res) => {
     res.status(200).json({ ok: true });
   });
+
+  app.use('/api/v1', createGlobalLimiter());
+  app.use('/api/v1/auth', createAuthRouter(locals));
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'NOT_FOUND' });
+  });
+  app.use(errorHandler);
 
   return app;
 }
