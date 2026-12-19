@@ -289,28 +289,68 @@ export async function getApAging(prisma: PrismaClient, actor: AuthContext, query
   if (branchFilter !== undefined) where.branchId = branchFilter;
   const payables = await prisma.payable.findMany({
     where,
-    include: { supplier: { select: { name: true } } },
+    include: {
+      supplier: { select: { name: true } },
+      installments: { orderBy: [{ dueDate: 'asc' }, { installmentNumber: 'asc' }] },
+    },
     orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
   });
   const totals = emptyAgingTotals();
-  const rows = [];
+  const entries: Array<{ dueDate: Date; payableId: string; installmentNumber: number; row: Record<string, unknown> }> = [];
   for (const payable of payables) {
+    if (payable.installments.length > 0) {
+      for (const installment of payable.installments) {
+        const balance = roundHalfUp(toDecimal(installment.amountBaseNio).minus(installment.paidBaseNio));
+        if (!balance.gt(0)) continue;
+        const { bucket, daysOverdue } = agingBucket(installment.dueDate, asOfDate);
+        totals[bucket] = totals[bucket].plus(balance);
+        entries.push({
+          dueDate: installment.dueDate,
+          payableId: payable.id,
+          installmentNumber: installment.installmentNumber,
+          row: {
+            id: installment.id,
+            payableId: payable.id,
+            installmentNumber: installment.installmentNumber,
+            supplierName: payable.supplier.name,
+            invoiceNumber: payable.invoiceNumber,
+            currency: payable.currency,
+            dueDate: formatDateOnly(installment.dueDate),
+            daysOverdue,
+            bucket,
+            balanceNio: balance.toFixed(2),
+          },
+        });
+      }
+      continue;
+    }
     const balance = roundHalfUp(toDecimal(payable.totalBaseNio).minus(payable.paidBaseNio));
     if (!balance.gt(0)) continue;
     const { bucket, daysOverdue } = agingBucket(payable.dueDate, asOfDate);
     totals[bucket] = totals[bucket].plus(balance);
-    rows.push({
-      id: payable.id,
-      supplierName: payable.supplier.name,
-      invoiceNumber: payable.invoiceNumber,
-      currency: payable.currency,
-      dueDate: formatDateOnly(payable.dueDate),
-      daysOverdue,
-      bucket,
-      balanceNio: balance.toFixed(2),
+    entries.push({
+      dueDate: payable.dueDate,
+      payableId: payable.id,
+      installmentNumber: 0,
+      row: {
+        id: payable.id,
+        supplierName: payable.supplier.name,
+        invoiceNumber: payable.invoiceNumber,
+        currency: payable.currency,
+        dueDate: formatDateOnly(payable.dueDate),
+        daysOverdue,
+        bucket,
+        balanceNio: balance.toFixed(2),
+      },
     });
   }
-  return { asOf, rows, totals: serializeAgingTotals(totals) };
+  entries.sort((a, b) => {
+    const byDue = a.dueDate.getTime() - b.dueDate.getTime();
+    if (byDue !== 0) return byDue;
+    if (a.payableId !== b.payableId) return a.payableId.localeCompare(b.payableId);
+    return a.installmentNumber - b.installmentNumber;
+  });
+  return { asOf, rows: entries.map((entry) => entry.row), totals: serializeAgingTotals(totals) };
 }
 
 export async function getCashierDashboard(prisma: PrismaClient, actor: AuthContext, query: { branchId?: string } = {}) {

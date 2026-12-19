@@ -70,6 +70,7 @@ async function cleanup() {
     const entries = await prisma.journalEntry.findMany({ where: { branchId: { in: created.branchIds } }, select: { id: true } });
     const entryIds = entries.map((entry) => entry.id);
     await prisma.customerLedgerEntry.deleteMany({ where: { branchId: { in: created.branchIds } } });
+    await prisma.payableInstallment.deleteMany({ where: { payable: { branchId: { in: created.branchIds } } } });
     await prisma.payable.deleteMany({ where: { branchId: { in: created.branchIds } } });
     const client = await pool.connect();
     try {
@@ -264,6 +265,88 @@ describe('management reports routes', () => {
     expect(ap.status).toBe(200);
     expect(ap.body.report.rows).toHaveLength(1);
     expect(ap.body.report.totals).toMatchObject({ DAYS_1_30: '50.00', total: '50.00' });
+  });
+
+  it('agrupa cuotas CxP por vencimiento y excluye cuotas pagadas', async () => {
+    const branch = await makeBranch();
+    const admin = await makeUser('ADMIN', [branch.id]);
+    const auth = tokenFor(admin, branch.id);
+    const tag = suffix();
+    const supplier = await prisma.supplier.create({ data: { code: `SUP-${tag}`.slice(0, 20), name: 'Proveedor cuotas' } });
+    created.supplierIds.push(supplier.id);
+    const payable = await prisma.payable.create({
+      data: {
+        supplierId: supplier.id,
+        branchId: branch.id,
+        invoiceNumber: 'F-CUOTAS-001',
+        currency: 'NIO',
+        exchangeRate: '1.0000',
+        totalOriginal: '100.00',
+        totalBaseNio: '100.00',
+        paidBaseNio: '60.00',
+        dueDate: new Date('2096-01-24'),
+        installments: {
+          create: [
+            {
+              installmentNumber: 1,
+              dueDate: new Date('2096-03-05'),
+              amountOriginal: '50.00',
+              amountBaseNio: '50.00',
+              paidOriginal: '50.00',
+              paidBaseNio: '50.00',
+            },
+            {
+              installmentNumber: 2,
+              dueDate: new Date('2096-03-15'),
+              amountOriginal: '30.00',
+              amountBaseNio: '30.00',
+              paidOriginal: '0.00',
+              paidBaseNio: '0.00',
+            },
+            {
+              installmentNumber: 3,
+              dueDate: new Date('2096-01-24'),
+              amountOriginal: '20.00',
+              amountBaseNio: '20.00',
+              paidOriginal: '10.00',
+              paidBaseNio: '10.00',
+            },
+          ],
+        },
+      },
+      include: { installments: { orderBy: { installmentNumber: 'asc' } } },
+    });
+    const ap = await request(app)
+      .get(`/api/v1/reports/ap-aging?branchId=${branch.id}&asOf=2096-03-10`)
+      .set('Authorization', auth);
+    expect(ap.status).toBe(200);
+    expect(ap.body.report.rows).toHaveLength(2);
+    const [cuota3, cuota2] = ap.body.report.rows;
+    expect(cuota2).toMatchObject({
+      id: payable.installments[1].id,
+      payableId: payable.id,
+      installmentNumber: 2,
+      invoiceNumber: 'F-CUOTAS-001',
+      supplierName: 'Proveedor cuotas',
+      currency: 'NIO',
+      bucket: 'CURRENT',
+      balanceNio: '30.00',
+    });
+    expect(cuota3).toMatchObject({
+      id: payable.installments[2].id,
+      payableId: payable.id,
+      installmentNumber: 3,
+      bucket: 'DAYS_31_60',
+      balanceNio: '10.00',
+    });
+    expect(ap.body.report.totals).toEqual({
+      CURRENT: '30.00',
+      DAYS_1_30: '0.00',
+      DAYS_31_60: '10.00',
+      DAYS_61_90: '0.00',
+      DAYS_OVER_90: '0.00',
+      total: '40.00',
+    });
   });
 
   it('returns cashier and executive dashboards with role scope', async () => {
