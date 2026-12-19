@@ -56,6 +56,7 @@ describe('presentation helpers', () => {
     expect(tenderMethodLabel('CASH_USD')).toBe('Efectivo USD');
     expect(tenderMethodLabel('CHANGE_RETURN')).toBe('Vuelto');
     expect(tenderMethodLabel('CARD_POS')).toBe('Tarjeta / POS');
+    expect(tenderMethodLabel('PREPAID_OR_CREDIT')).toBe('Prepagado / crédito');
     expect(tenderMethodLabel('UNKNOWN')).toBe('UNKNOWN');
     expect(ledgerStatusLabel('OPEN')).toBe('Abierta');
     expect(ledgerStatusLabel('PARTIAL')).toBe('Parcial');

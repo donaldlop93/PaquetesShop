@@ -300,6 +300,22 @@ describe('delivery zones and motomandados', () => {
     expect(returned.status).toBe('EN_BODEGA_JINOTEGA');
     expect(returned.deliveryAttemptCount).toBe(1);
 
+    const duplicateOnline = await request(app).patch(`/api/v1/delivery-stops/${stopA}/complete`).set('Authorization', tokenFor(courier.user, courier.employeeId)).send({
+      idempotencyKey: crypto.randomUUID(),
+      outcome: 'DELIVERED',
+      collectionMethod: 'CASH_NIO',
+      collectedNio: '100.00',
+      receivedByName: 'Receptor',
+      latitude: 13.09,
+      longitude: -86.0,
+      proofPhotoUrl: '/api/v1/uploads/pod.jpg',
+    });
+    expect(duplicateOnline.status).toBe(409);
+    expect(duplicateOnline.body.error).toBe('STOP_ALREADY_COMPLETED');
+    const afterOnlineDuplicate = await prisma.deliveryStop.findUniqueOrThrow({ where: { id: stopA } });
+    expect(afterOnlineDuplicate.syncConflict).toBe(false);
+    expect(afterOnlineDuplicate.syncError).toBeNull();
+
     const duplicateOffline = await request(app).patch(`/api/v1/delivery-stops/${stopA}/complete`).set('Authorization', tokenFor(courier.user, courier.employeeId)).send({
       idempotencyKey: crypto.randomUUID(),
       outcome: 'DELIVERED',
@@ -378,6 +394,22 @@ describe('delivery zones and motomandados', () => {
     const settleAgain = await request(app).post(`/api/v1/delivery-runs/${runId}/settle`).set('Authorization', cashierAuth).send({ cashSessionId: sessionId, courierFeeNio: '25.00' });
     expect(settleAgain.status).toBe(200);
     expect(settleAgain.body.run.status).toBe('SETTLED');
+
+    const duplicateOnSettled = await request(app).patch(`/api/v1/delivery-stops/${stopId}/complete`).set('Authorization', tokenFor(courier.user, courier.employeeId)).send({
+      idempotencyKey: crypto.randomUUID(),
+      outcome: 'DELIVERED',
+      collectionMethod: 'CASH_NIO',
+      collectedNio: '200.00',
+      receivedByName: 'Receptor',
+      latitude: 13.09,
+      longitude: -86.0,
+      proofPhotoUrl: '/api/v1/uploads/pod.jpg',
+      isOfflineSync: true,
+    });
+    expect(duplicateOnSettled.status).toBe(409);
+    expect(duplicateOnSettled.body.error).toBe('DELIVERY_RUN_SETTLED');
+    const settledStop = await prisma.deliveryStop.findUniqueOrThrow({ where: { id: stopId } });
+    expect(settledStop.syncConflict).toBe(false);
 
     const close = await request(app).post(`/api/v1/cash-sessions/${sessionId}/close`).set('Authorization', cashierAuth).send({ countedCashNio: '275.00', countedCashUsd: '0.00' });
     expect(close.status).toBe(200);

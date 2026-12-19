@@ -169,7 +169,7 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
 
   const selectedRun = runs.find((run) => run.id === selectedRunId) ?? null;
   const pendingRun = (run: DeliveryRun) => run.stops.some((stop) => stop.outcome === 'PENDING' || stop.syncConflict);
-  const localPendingForRun = (runId: string) => offlineEntries.some((entry) => entry.runId === runId && entry.status !== 'SYNCED');
+  const localPendingForRun = (runId: string) => offlineEntries.some((entry) => entry.runId === runId && entry.status === 'PENDING');
   const localPendingForStop = (stopId: string) => offlineEntries.find((entry) => entry.stopId === stopId && entry.status === 'PENDING');
   const pendingOffline = offlineEntries.filter((entry) => entry.status === 'PENDING');
   const conflictOffline = offlineEntries.filter((entry) => entry.status === 'CONFLICT');
@@ -183,9 +183,9 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
           <p className="muted">Rutas, intentos, comprobantes y liquidación de cobros en calle.</p>
         </div>
         <div className="view-actions">
-          {offlineEntries.length > 0 && (
+          {pendingOffline.length > 0 && (
             <button type="button" className="btn btn-secondary" onClick={() => void syncPending()} disabled={syncing}>
-              <Icon name="refresh" size={16} /> {syncing ? 'Sincronizando…' : `Sincronizar pendientes (${offlineEntries.length})`}
+              <Icon name="refresh" size={16} /> {syncing ? 'Sincronizando…' : `Sincronizar pendientes (${pendingOffline.length})`}
             </button>
           )}
           <button type="button" className="btn btn-secondary" onClick={() => void reload()} disabled={loading}>
@@ -498,7 +498,18 @@ function CompleteStopModal({ token, runId, stop, offlineStore, onClose, onDone, 
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState('');
-  const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const [browserOffline, setBrowserOffline] = useState(() => typeof navigator !== 'undefined' && navigator.onLine === false);
+
+  useEffect(() => {
+    const onOnline = () => setBrowserOffline(false);
+    const onOffline = () => setBrowserOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   const useMyLocation = () => {
     if (!navigator.geolocation) { setLocalError('Este dispositivo no soporta GPS.'); return; }
@@ -511,7 +522,8 @@ function CompleteStopModal({ token, runId, stop, offlineStore, onClose, onDone, 
 
   const submit = async () => {
     if (!coords) { setLocalError('Captura tu ubicación GPS antes de registrar la parada.'); return; }
-    const mustQueue = offline || browserOffline;
+    const onlineNow = typeof navigator === 'undefined' || navigator.onLine !== false;
+    const mustQueue = offline || browserOffline || !onlineNow;
     if (outcome === 'DELIVERED' && method === 'TRANSFER_NIO' && mustQueue) {
       setLocalError('La transferencia requiere conexión. Registra un intento fallido o espera señal.');
       return;
@@ -521,23 +533,23 @@ function CompleteStopModal({ token, runId, stop, offlineStore, onClose, onDone, 
       return;
     }
     setSaving(true); setLocalError('');
+    const key = crypto.randomUUID();
+    const recordedAt = new Date().toISOString();
+    const base = {
+      idempotencyKey: key, outcome, latitude: coords.lat, longitude: coords.lng, proofPhotoUrl: proofPhotoUrl.trim(),
+      clientRecordedAt: recordedAt, isOfflineSync: mustQueue,
+    };
+    const payload = outcome === 'DELIVERED'
+      ? {
+          ...base,
+          collectionMethod: method,
+          receivedByName: receivedByName.trim(),
+          ...(method === 'CASH_NIO' ? { collectedNio: collected } : {}),
+          ...(method === 'CASH_USD' ? { collectedUsd: collected } : {}),
+          ...(method === 'TRANSFER_NIO' ? { collectedTransferNio: collected, transferReference: receivedByName.trim() } : {}),
+        }
+      : { ...base, failureReason: failureReason.trim() };
     try {
-      const key = crypto.randomUUID();
-      const recordedAt = new Date().toISOString();
-      const base = {
-        idempotencyKey: key, outcome, latitude: coords.lat, longitude: coords.lng, proofPhotoUrl: proofPhotoUrl.trim(),
-        clientRecordedAt: recordedAt, isOfflineSync: mustQueue,
-      };
-      const payload = outcome === 'DELIVERED'
-        ? {
-            ...base,
-            collectionMethod: method,
-            receivedByName: receivedByName.trim(),
-            ...(method === 'CASH_NIO' ? { collectedNio: collected } : {}),
-            ...(method === 'CASH_USD' ? { collectedUsd: collected } : {}),
-            ...(method === 'TRANSFER_NIO' ? { collectedTransferNio: collected, transferReference: receivedByName.trim() } : {}),
-          }
-        : { ...base, failureReason: failureReason.trim() };
       if (mustQueue) {
         const entry = await enqueueOfflineDelivery(offlineStore, {
           stopId: stop.id,
@@ -552,6 +564,25 @@ function CompleteStopModal({ token, runId, stop, offlineStore, onClose, onDone, 
       const result = await api.completeDeliveryStop(token, stop.id, payload as never);
       onDone(result.stop.deliveryReceipt ? `Entrega registrada. Comprobante ${result.stop.deliveryReceipt.receiptNumber}` : 'Intento fallido registrado; la guía volvió a bodega.');
     } catch (err) {
+      if (!(err instanceof ApiError) && err instanceof TypeError) {
+        if (outcome === 'DELIVERED' && !isOfflineMethodAllowed(method)) {
+          setLocalError('Se perdió la conexión y este método de cobro requiere señal. La parada no fue registrada.');
+          return;
+        }
+        try {
+          const entry = await enqueueOfflineDelivery(offlineStore, {
+            stopId: stop.id,
+            runId,
+            trackingCode: stop.trackingCode,
+            sequence: stop.sequence,
+            payload: { ...payload, isOfflineSync: true } as never,
+          });
+          await onQueued(entry);
+        } catch (queueErr) {
+          setLocalError(describeErrorMessage(queueErr));
+        }
+        return;
+      }
       if (err instanceof ApiError && err.status === 401) onError(err);
       else if (err instanceof ApiError && err.code === 'SYNC_CONFLICT') setLocalError('Conflicto de sincronización: la guía ya fue anulada, entregada o cobrada. Se preservó la evidencia para revisión del ADMIN.');
       else setLocalError(describeErrorMessage(err));

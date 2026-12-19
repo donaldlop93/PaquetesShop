@@ -32,7 +32,11 @@ const baseInput = {
   sequence: 1,
 };
 
-const fakeStop = { id: 'stop-1', outcome: 'DELIVERED' } as DeliveryStop;
+const fakeStop = {
+  id: 'stop-1',
+  outcome: 'DELIVERED',
+  deliveryReceipt: { receiptNumber: 'REC-RUTA-202612-000001' },
+} as unknown as DeliveryStop;
 
 describe('offline queue', () => {
   it('allows only cash and prepaid/credit methods offline', () => {
@@ -78,7 +82,7 @@ describe('offline queue', () => {
     expect(await store.list()).toHaveLength(1);
   });
 
-  it('syncs pending entries and removes them after success', async () => {
+  it('marks synced entries with the official receipt instead of deleting them', async () => {
     const store = createMemoryOfflineStore();
     await enqueueOfflineDelivery(store, { ...baseInput, payload: payload() });
     const send = vi.fn(async (_entry: OfflineDeliveryEntry) => ({ stop: fakeStop }));
@@ -86,7 +90,28 @@ describe('offline queue', () => {
     expect(result).toEqual({ synced: 1, conflicts: 0, remaining: 0, authFailed: false });
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0][0].payload.isOfflineSync).toBe(true);
-    expect(await store.list()).toHaveLength(0);
+    const entries = await store.list();
+    expect(entries).toHaveLength(1);
+    expect(entries[0].status).toBe('SYNCED');
+    expect(entries[0].officialReceiptNumber).toBe('REC-RUTA-202612-000001');
+  });
+
+  it('marks non-retryable validation failures as terminal conflicts without retrying', async () => {
+    const store = createMemoryOfflineStore();
+    await enqueueOfflineDelivery(store, { ...baseInput, payload: payload({ receivedByName: 'X' }) });
+    const send = vi.fn(async () => {
+      throw new ApiError(422, 'VALIDATION_ERROR');
+    });
+    const result = await syncOfflineDeliveries(store, send);
+    expect(result).toEqual({ synced: 0, conflicts: 1, remaining: 1, authFailed: false });
+    const entries = await store.list();
+    expect(entries[0].status).toBe('CONFLICT');
+    expect(entries[0].syncError).toBe('VALIDATION_ERROR');
+    const secondSend = vi.fn(async () => ({ stop: fakeStop }));
+    const second = await syncOfflineDeliveries(store, secondSend);
+    expect(second.synced).toBe(0);
+    expect(second.conflicts).toBe(1);
+    expect(secondSend).not.toHaveBeenCalled();
   });
 
   it('keeps a sync conflict entry for admin review without retrying it as pending', async () => {

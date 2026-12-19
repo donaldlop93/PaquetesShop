@@ -67,8 +67,11 @@ export async function completeDeliveryStop(
     } else if (actor.role !== 'ADMIN') {
       throw new HttpError(403, 'ROLE_FORBIDDEN');
     }
+    const isOffline = input.isOfflineSync === true;
     if (stop.outcome !== 'PENDING') {
       if (stop.completionIdempotencyKey === input.idempotencyKey) return { runId: run.id, stopId: stop.id, replayed: true, conflict: false };
+      if (run.status === 'SETTLED') throw new HttpError(409, 'DELIVERY_RUN_SETTLED');
+      if (!isOffline) throw new HttpError(409, 'STOP_ALREADY_COMPLETED');
       await tx.deliveryStop.update({
         where: { id: stop.id },
         data: { syncConflict: true, syncError: 'SYNC_CONFLICT' },
@@ -82,7 +85,7 @@ export async function completeDeliveryStop(
           runCode: run.runCode,
           shipmentId: stop.shipmentId,
           alreadyOutcome: stop.outcome,
-          isOfflineSync: input.isOfflineSync === true,
+          isOfflineSync: true,
         },
         ipAddress: actor.ipAddress,
       });
@@ -90,7 +93,6 @@ export async function completeDeliveryStop(
     }
     if (run.status === 'SETTLED') throw new HttpError(409, 'DELIVERY_RUN_SETTLED');
 
-    const isOffline = input.isOfflineSync === true;
     const lat = input.latitude ?? null;
     const lng = input.longitude ?? null;
     if ((lat === null) !== (lng === null)) throw new HttpError(400, 'VALIDATION_ERROR');

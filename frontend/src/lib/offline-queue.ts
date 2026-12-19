@@ -84,13 +84,23 @@ async function openOfflineDb(): Promise<IDBDatabase> {
   });
 }
 
+function transactionToPromise(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error('INDEXEDDB_TX_ABORTED'));
+    tx.onerror = () => reject(tx.error ?? new Error('INDEXEDDB_TX_FAILED'));
+  });
+}
+
 export function createIndexedDbOfflineStore(): OfflineQueueStore {
   return {
     async put(entry) {
       const db = await openOfflineDb();
       try {
         const tx = db.transaction(STORE_NAME, 'readwrite');
+        const committed = transactionToPromise(tx);
         await requestToPromise(tx.objectStore(STORE_NAME).put(entry));
+        await committed;
       } finally {
         db.close();
       }
@@ -109,7 +119,9 @@ export function createIndexedDbOfflineStore(): OfflineQueueStore {
       const db = await openOfflineDb();
       try {
         const tx = db.transaction(STORE_NAME, 'readwrite');
+        const committed = transactionToPromise(tx);
         await requestToPromise(tx.objectStore(STORE_NAME).delete(idempotencyKey));
+        await committed;
       } finally {
         db.close();
       }
@@ -165,20 +177,24 @@ export async function syncOfflineDeliveries(
     if (entry.status !== 'PENDING') continue;
     try {
       const result = await send(entry);
-      await store.remove(entry.idempotencyKey);
+      await store.put({
+        ...entry,
+        status: 'SYNCED',
+        officialReceiptNumber: result.stop.deliveryReceipt?.receiptNumber,
+        syncError: undefined,
+      });
       synced += 1;
-      void result;
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         authFailed = true;
         break;
       }
-      if (err instanceof ApiError && err.status === 409 && err.code === 'SYNC_CONFLICT') {
-        await store.put({ ...entry, status: 'CONFLICT', syncError: 'SYNC_CONFLICT' });
+      if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429) {
+        await store.put({ ...entry, status: 'CONFLICT', syncError: err.code });
         conflicts += 1;
         continue;
       }
-      // Network or server failure: keep entry PENDING for the next sync attempt.
+      // Network or transient server failure: keep entry PENDING for the next sync attempt.
     }
   }
 

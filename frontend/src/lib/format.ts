@@ -117,6 +117,7 @@ export const TENDER_METHOD_LABELS: Record<string, string> = {
   TRANSFER_USD: 'Transferencia USD',
   CARD_POS: 'Tarjeta / POS',
   CHANGE_RETURN: 'Vuelto',
+  PREPAID_OR_CREDIT: 'Prepagado / crédito',
 };
 
 export const LEDGER_STATUS_LABELS: Record<string, string> = {
