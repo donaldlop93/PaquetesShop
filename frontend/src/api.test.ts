@@ -196,7 +196,7 @@ describe('api client', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const file = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: 'image/jpeg' });
-    await api.uploadReceipt('token-123', file, 'image/jpeg');
+    await api.uploadReceipt('token-123', file, 'image/jpeg', 'b1');
     await api.listExpenses('token-123', { branchId: 'b1', limit: 100 });
     await api.createExpense('token-123', {
       branchId: 'b1',
@@ -215,7 +215,7 @@ describe('api client', () => {
     await api.settleEmployeeReceivable('token-123', 'r 1', { method: 'CASH_REPLENISHMENT', cashSessionId: 'cs1' });
 
     const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
-    expect(calls[0][0]).toBe('/api/v1/uploads');
+    expect(calls[0][0]).toBe('/api/v1/uploads?branchId=b1');
     expect(calls[0][1].method).toBe('POST');
     expect(new Headers(calls[0][1].headers).get('Content-Type')).toBe('image/jpeg');
     expect(calls[1][0]).toBe('/api/v1/expenses?branchId=b1&limit=100');

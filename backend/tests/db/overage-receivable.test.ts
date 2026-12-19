@@ -164,6 +164,13 @@ describe('cash overage resolution and employee receivable settlement', () => {
       .send({ resolution: 'RECLASSIFIED', targetAccountCode: '1103.01', reason: 'Cobro no registrado en sistema' });
     expect(forbidden.status).toBe(403);
 
+    const incomeViaReclass = await request(app)
+      .post(`/api/v1/cash-overages/${overage.id}/resolve`)
+      .set('Authorization', contadorAuth)
+      .send({ resolution: 'RECLASSIFIED', targetAccountCode: '4202.01', reason: 'Intento de reconocer ingreso sin permiso' });
+    expect(incomeViaReclass.status).toBe(422);
+    expect(incomeViaReclass.body.error).toBe('INVALID_TARGET_ACCOUNT');
+
     const resolved = await request(app)
       .post(`/api/v1/cash-overages/${overage.id}/resolve`)
       .set('Authorization', contadorAuth)

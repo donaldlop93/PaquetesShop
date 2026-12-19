@@ -116,9 +116,13 @@ async function cleanup() {
   });
   if (created.employeeIds.length) await prisma.employeeProfile.deleteMany({ where: { id: { in: created.employeeIds } } });
   if (created.userIds.length) {
+    await prisma.uploadedFile.deleteMany({ where: { uploadedById: { in: created.userIds } } });
     await prisma.auditLog.deleteMany({ where: { userId: { in: created.userIds } } });
     await prisma.userBranch.deleteMany({ where: { userId: { in: created.userIds } } });
     await prisma.user.deleteMany({ where: { id: { in: created.userIds } } });
+  }
+  if (created.branchIds.length) {
+    await prisma.uploadedFile.deleteMany({ where: { branchId: { in: created.branchIds } } });
   }
   if (created.branchIds.length) await prisma.branch.deleteMany({ where: { id: { in: created.branchIds } } });
   created.userIds = [];
@@ -346,7 +350,7 @@ describe('expense routes and private uploads', () => {
     const auth = tokenFor(cashier.user, branch.id, cashier.employeeId);
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
     const upload = await request(app)
-      .post('/api/v1/uploads')
+      .post(`/api/v1/uploads?branchId=${branch.id}`)
       .set('Authorization', auth)
       .set('Content-Type', 'image/jpeg')
       .send(jpeg);
@@ -360,8 +364,16 @@ describe('expense routes and private uploads', () => {
     expect(download.status).toBe(200);
     expect(Buffer.from(download.body)).toEqual(jpeg);
 
+    const operador = await makeUser('OPERADOR_BODEGA', [branch.id]);
+    const forbiddenUpload = await request(app)
+      .post(`/api/v1/uploads?branchId=${branch.id}`)
+      .set('Authorization', tokenFor(operador.user, branch.id))
+      .set('Content-Type', 'image/jpeg')
+      .send(jpeg);
+    expect(forbiddenUpload.status).toBe(403);
+
     const fake = await request(app)
-      .post('/api/v1/uploads')
+      .post(`/api/v1/uploads?branchId=${branch.id}`)
       .set('Authorization', auth)
       .set('Content-Type', 'image/jpeg')
       .send(Buffer.from('not-an-image'));
@@ -369,7 +381,7 @@ describe('expense routes and private uploads', () => {
     expect(fake.body.error).toBe('INVALID_IMAGE');
 
     const tooLarge = await request(app)
-      .post('/api/v1/uploads')
+      .post(`/api/v1/uploads?branchId=${branch.id}`)
       .set('Authorization', auth)
       .set('Content-Type', 'image/jpeg')
       .send(Buffer.concat([jpeg, Buffer.alloc(2 * 1024 * 1024)]));

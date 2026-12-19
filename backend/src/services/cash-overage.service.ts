@@ -5,10 +5,10 @@ import { formatDateOnly, nicaraguaToday } from '../utils/accounting-date.js';
 import { roundHalfUp, toDecimal } from '../utils/decimal.js';
 import { postJournalEntryInTransaction } from './accounting.service.js';
 import { writeAuditLog } from './audit.service.js';
-import { resolveExchangeRate } from './exchange-rate.service.js';
 
 const LIABILITY_ACCOUNT = '2104.03';
 const INCOME_ACCOUNT = '4202.01';
+const RECLASSIFICATION_TARGETS = new Set(['1103.01', '1103.02']);
 
 const overageInclude = {
   cashSession: { select: { id: true, closedAt: true, cashierUserId: true } },
@@ -91,7 +91,7 @@ export async function resolveCashOverage(
     let targetAccountCode = INCOME_ACCOUNT;
     if (input.resolution === 'RECLASSIFIED') {
       targetAccountCode = (input.targetAccountCode ?? '').trim();
-      if (!targetAccountCode || targetAccountCode === LIABILITY_ACCOUNT) {
+      if (!RECLASSIFICATION_TARGETS.has(targetAccountCode)) {
         throw new HttpError(422, 'INVALID_TARGET_ACCOUNT');
       }
       const target = await tx.account.findUnique({ where: { code: targetAccountCode } });
@@ -169,18 +169,16 @@ async function resolveOverageBaseNio(
   overage: OverageWithRelations,
 ): Promise<ReturnType<typeof toDecimal>> {
   if (overage.currency === 'NIO') return roundHalfUp(overage.amountNio);
-  if (overage.journalEntryId) {
-    const original = await tx.journalEntry.findUnique({
-      where: { id: overage.journalEntryId },
-      include: { lines: { include: { account: { select: { code: true } } } } },
-    });
-    const cashLine = original?.lines.find(
-      (line) => line.account.code === '1101.02' && line.currency === 'USD',
-    );
-    if (cashLine) return roundHalfUp(toDecimal(overage.amountUsd).mul(cashLine.exchangeRate));
-  }
-  const resolved = await resolveExchangeRate(tx as unknown as PrismaClient, nicaraguaToday());
-  return roundHalfUp(toDecimal(overage.amountUsd).mul(resolved.exchangeRate.officialRate));
+  if (!overage.journalEntryId) throw new HttpError(422, 'OVERAGE_ORIGINAL_RATE_NOT_FOUND');
+  const original = await tx.journalEntry.findUnique({
+    where: { id: overage.journalEntryId },
+    include: { lines: { include: { account: { select: { code: true } } } } },
+  });
+  const cashLine = original?.lines.find(
+    (line) => line.account.code === '1101.02' && line.currency === 'USD',
+  );
+  if (!cashLine) throw new HttpError(422, 'OVERAGE_ORIGINAL_RATE_NOT_FOUND');
+  return roundHalfUp(toDecimal(overage.amountUsd).mul(cashLine.exchangeRate));
 }
 
 export function formatOverageDate(date: Date): string {

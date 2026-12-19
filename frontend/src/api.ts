@@ -752,9 +752,10 @@ export const api = {
   resetUserPassword(token: string, id: string, password: string): Promise<{ ok: boolean }> {
     return post(`/api/v1/users/${encodeURIComponent(id)}/reset-password`, token, { password });
   },
-  uploadReceipt(token: string, file: Blob, mimeType: string): Promise<UploadResult> {
+  uploadReceipt(token: string, file: Blob, mimeType: string, branchId: string): Promise<UploadResult> {
     const headers = new Headers({ Authorization: `Bearer ${token}`, 'Content-Type': mimeType });
-    return fetch('/api/v1/uploads', { method: 'POST', headers, body: file }).then(async (response) => {
+    const url = `/api/v1/uploads?branchId=${encodeURIComponent(branchId)}`;
+    return fetch(url, { method: 'POST', headers, body: file }).then(async (response) => {
       const body = (await response.json().catch(() => ({}))) as { error?: string } & UploadResult;
       if (!response.ok) throw new ApiError(response.status, body.error ?? 'REQUEST_FAILED');
       return body;

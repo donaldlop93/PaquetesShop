@@ -125,6 +125,17 @@ export async function createExpense(
     if (!paymentAccount || !paymentAccount.isActive || !paymentAccount.isPostable) {
       throw new HttpError(422, 'INVALID_PAYMENT_ACCOUNT');
     }
+    if (input.receiptImageUrl) {
+      const filename = input.receiptImageUrl.slice('/api/v1/uploads/'.length);
+      const upload = await tx.uploadedFile.findUnique({ where: { filename } });
+      if (
+        !upload ||
+        upload.branchId !== branchId ||
+        (upload.uploadedById !== actor.userId && actor.role !== 'ADMIN')
+      ) {
+        throw new HttpError(422, 'INVALID_RECEIPT_IMAGE');
+      }
+    }
 
     const amountOriginal = roundHalfUp(input.amountOriginal);
     if (!amountOriginal.gt(0)) throw new HttpError(422, 'INVALID_EXPENSE_AMOUNT');

@@ -42,7 +42,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   CASH_SESSION_BRANCH_MISMATCH: 'La sesión de caja pertenece a otra sucursal.',
   CASH_OVERAGE_ALREADY_RESOLVED: 'El sobrante ya fue resuelto.',
   CASH_OVERAGE_NOT_FOUND: 'El sobrante ya no existe.',
-  OVERAGE_HOLD_PERIOD_ACTIVE: 'Aún no se cumple el plazo de retención de 30 días para reconocerlo como ingreso.',
+  OVERAGE_HOLD_PERIOD_ACTIVE: 'Aún no se cumple el plazo de retención configurado para reconocerlo como ingreso.',
+  OVERAGE_ORIGINAL_RATE_NOT_FOUND: 'No se encontró la tasa histórica original del sobrante en USD.',
   INVALID_TARGET_ACCOUNT: 'La cuenta destino no es válida.',
   RECEIVABLE_ALREADY_SETTLED: 'La cuenta por cobrar ya fue liquidada.',
   RECEIVABLE_NOT_FOUND: 'La cuenta por cobrar ya no existe.',
@@ -103,6 +104,27 @@ export function ExpensesView({
   const [expenseModal, setExpenseModal] = useState(false);
   const [overageModal, setOverageModal] = useState<CashOverage | null>(null);
   const [receivableModal, setReceivableModal] = useState<EmployeeReceivable | null>(null);
+
+  async function openReceipt(url: string) {
+    setError(null);
+    try {
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (response.status === 401) {
+        onUnauthorized();
+        return;
+      }
+      if (!response.ok) {
+        setError('No se pudo abrir el comprobante.');
+        return;
+      }
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      window.open(objectUrl, '_blank', 'noopener,noreferrer');
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+    } catch {
+      setError('No se pudo conectar con el servidor.');
+    }
+  }
 
   const canHandle = role === 'ADMIN' || role === 'CONTADOR';
   const canUseCash = role === 'ADMIN' || role === 'CAJERO';
@@ -268,9 +290,9 @@ export function ExpensesView({
                       </td>
                       <td>
                         {expense.receiptImageUrl ? (
-                          <a className="btn btn-link btn-sm" href={expense.receiptImageUrl} target="_blank" rel="noreferrer">
+                          <button type="button" className="btn btn-link btn-sm" onClick={() => void openReceipt(expense.receiptImageUrl as string)}>
                             Ver comprobante
-                          </a>
+                          </button>
                         ) : (
                           <span className="muted">—</span>
                         )}
@@ -467,6 +489,8 @@ function ExpenseFormModal({
   onSaved: () => void;
   onUnauthorized: () => void;
 }) {
+  const canUseCash = role === 'ADMIN' || role === 'CAJERO';
+  const availablePayments = PAYMENT_OPTIONS.filter((option) => canUseCash || !option.cash);
   const [categoryIndex, setCategoryIndex] = useState(0);
   const [paymentIndex, setPaymentIndex] = useState(0);
   const [cxpCurrency, setCxpCurrency] = useState<'NIO' | 'USD'>('NIO');
@@ -477,7 +501,7 @@ function ExpenseFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const payment = PAYMENT_OPTIONS[paymentIndex];
+  const payment = availablePayments[paymentIndex];
   const currency = payment.currency ?? cxpCurrency;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -510,7 +534,7 @@ function ExpenseFormModal({
     try {
       let receiptImageUrl: string | null = null;
       if (file) {
-        const uploaded = await api.uploadReceipt(token, file, file.type);
+        const uploaded = await api.uploadReceipt(token, file, file.type, branchId);
         receiptImageUrl = uploaded.upload.url;
       }
       await api.createExpense(token, {
@@ -570,7 +594,7 @@ function ExpenseFormModal({
           <div className="field">
             <label htmlFor="expense-payment">Forma de pago</label>
             <select id="expense-payment" value={paymentIndex} onChange={(event) => setPaymentIndex(Number(event.target.value))}>
-              {PAYMENT_OPTIONS.map((option, index) => (
+              {availablePayments.map((option, index) => (
                 <option key={option.code} value={index}>{option.label}</option>
               ))}
             </select>
@@ -688,14 +712,14 @@ function OverageResolveModal({
           <label htmlFor="overage-resolution">Tipo de resolución</label>
           <select id="overage-resolution" value={resolution} onChange={(event) => setResolution(event.target.value as typeof resolution)}>
             <option value="RECLASSIFIED">Reclasificar a otra cuenta</option>
-            {role === 'ADMIN' && <option value="RECOGNIZED_AS_INCOME">Reconocer como ingreso (tras 30 días)</option>}
+            {role === 'ADMIN' && <option value="RECOGNIZED_AS_INCOME">Reconocer como ingreso (tras plazo de retención)</option>}
           </select>
         </div>
         {resolution === 'RECLASSIFIED' && (
           <div className="field">
             <label htmlFor="overage-target">Cuenta contable destino</label>
             <input id="overage-target" value={targetAccountCode} onChange={(event) => setTargetAccountCode(event.target.value)} placeholder="Ej. 1103.01" required />
-            <span className="field-hint">Cuenta activa y postable distinta del pasivo 2104.03.</span>
+            <span className="field-hint">Cuentas permitidas: CxC clientes 1103.01 o CxC empleados 1103.02.</span>
           </div>
         )}
         <div className="field">

@@ -247,6 +247,7 @@ model Branch {
   employeeReceivables EmployeeReceivable[]
   customerLedgerEntries CustomerLedgerEntry[]
   payables          Payable[]
+  uploadedFiles     UploadedFile[]
 
   @@index([active])
 }
@@ -272,6 +273,22 @@ model User {
   cashSessions    CashRegisterSession[]   @relation("CashierSessions")
   paymentsReceived Payment[]              @relation("PaymentReceivedBy")
   resolvedOverages CashOverage[]          @relation("CashOverageResolvedBy")
+  uploadedFiles   UploadedFile[]          @relation("UploadedFileUploader")
+}
+
+model UploadedFile {
+  id           String   @id @default(cuid())
+  filename     String   @unique
+  branchId     String
+  branch       Branch   @relation(fields: [branchId], references: [id])
+  uploadedById String
+  uploadedBy   User     @relation("UploadedFileUploader", fields: [uploadedById], references: [id])
+  mimeType     String
+  size         Int
+  createdAt    DateTime @default(now())
+
+  @@index([branchId, createdAt])
+  @@index([uploadedById])
 }
 
 model UserBranch {
