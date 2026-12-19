@@ -35,6 +35,7 @@ describe('Coolify lab deployment contract', () => {
     const frontendBlock = compose.split('  frontend:')[1].split('\nvolumes:')[0];
 
     expect(frontendBlock).toContain('127.0.0.1:8088:80');
+    expect(frontendBlock).toContain('[::1]:8088:80');
     expect(postgresBlock).not.toContain('ports:');
     expect(compose.split('  backend:')[1].split('  frontend:')[0]).not.toContain('ports:');
     expect(compose).not.toMatch(/0\.0\.0\.0:80|"80:80"|'80:80'|443:443/);
