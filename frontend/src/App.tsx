@@ -4,6 +4,7 @@ import { Icon, type IconName } from './components/Icon';
 import { ROLE_LABELS } from './lib/format';
 import { LoginPage } from './pages';
 import { PublicReceiptPage, PublicTrackingPage } from './pages-public';
+import { PublicWebsitePage } from './pages-website';
 import { AccountingView } from './views/AccountingView';
 import { CashView } from './views/CashView';
 import { CustomersView } from './views/CustomersView';
@@ -103,7 +104,11 @@ export function App() {
     [session],
   );
 
-  if (window.location.pathname.startsWith('/rastreo')) {
+  const pathname = window.location.pathname;
+  if (pathname === '/' || pathname.startsWith('/sitio')) {
+    return <PublicWebsitePage />;
+  }
+  if (pathname.startsWith('/rastreo')) {
     return <PublicTrackingPage />;
   }
   if (window.location.pathname.startsWith('/recibo/')) {
