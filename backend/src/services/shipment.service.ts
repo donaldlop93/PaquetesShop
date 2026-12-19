@@ -1,4 +1,4 @@
-import { Prisma, type PaymentMode, type PrismaClient, type ServiceModality } from '@prisma/client';
+import { Prisma, type PaymentMode, type PrismaClient, type ServiceModality, type ShipmentStatus } from '@prisma/client';
 import { HttpError } from '../http/errors.js';
 import { roundHalfUp, toDecimal } from '../utils/decimal.js';
 import { writeAuditLog } from './audit.service.js';
@@ -370,6 +370,128 @@ export function serializeShipment(shipment: ShipmentDetail) {
       createdAt: event.createdAt.toISOString(),
     })),
   };
+}
+
+export interface ListShipmentsInput {
+  branchId?: string;
+  allowedBranchIds?: string[];
+  status?: ShipmentStatus;
+  customerId?: string;
+  search?: string;
+  page: number;
+  limit: number;
+}
+
+export async function listShipments(
+  prisma: PrismaClient,
+  input: ListShipmentsInput,
+): Promise<{ shipments: ShipmentDetail[]; total: number }> {
+  const where: Prisma.ShipmentWhereInput = {};
+  if (input.branchId) {
+    where.branchId = input.branchId;
+  } else if (input.allowedBranchIds) {
+    where.branchId = { in: input.allowedBranchIds };
+  }
+  if (input.status) where.status = input.status;
+  if (input.customerId) where.customerId = input.customerId;
+  if (input.search) {
+    const term = input.search.trim();
+    where.OR = [
+      { trackingCode: { contains: term, mode: 'insensitive' } },
+      { description: { contains: term, mode: 'insensitive' } },
+      { carrierTracking: { contains: term, mode: 'insensitive' } },
+      { customer: { fullName: { contains: term, mode: 'insensitive' } } },
+      { customer: { phone: { contains: term.replace(/\D+/g, '') } } },
+    ];
+  }
+  const skip = (input.page - 1) * input.limit;
+  const [shipments, total] = await Promise.all([
+    prisma.shipment.findMany({
+      where,
+      include: shipmentInclude,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip,
+      take: input.limit,
+    }),
+    prisma.shipment.count({ where }),
+  ]);
+  return { shipments, total };
+}
+
+export async function getShipment(prisma: PrismaClient, id: string): Promise<ShipmentDetail> {
+  const shipment = await prisma.shipment.findUnique({ where: { id }, include: shipmentInclude });
+  if (!shipment) throw new HttpError(404, 'SHIPMENT_NOT_FOUND');
+  return shipment;
+}
+
+const NON_CANCELLABLE_STATUSES: ShipmentStatus[] = [
+  'ENTREGADO',
+  'DEVUELTO',
+  'ABANDONADO',
+  'EN_RUTA_ENTREGA',
+];
+
+export interface CancelShipmentInput {
+  reason: string;
+  userId: string;
+  ipAddress?: string | null;
+}
+
+export async function cancelShipment(
+  prisma: PrismaClient,
+  id: string,
+  input: CancelShipmentInput,
+): Promise<ShipmentDetail> {
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 300) throw new HttpError(400, 'VALIDATION_ERROR');
+
+  return prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Shipment" WHERE "id" = ${id} FOR UPDATE
+    `;
+    if (!locked.length) throw new HttpError(404, 'SHIPMENT_NOT_FOUND');
+    const shipment = await tx.shipment.findUniqueOrThrow({
+      where: { id },
+      include: { warehouseReceipt: true, events: true, branch: { select: { code: true } } },
+    });
+    if (shipment.status === 'ANULADO') throw new HttpError(409, 'SHIPMENT_ALREADY_CANCELLED');
+    if (NON_CANCELLABLE_STATUSES.includes(shipment.status)) {
+      throw new HttpError(409, 'SHIPMENT_NOT_CANCELLABLE');
+    }
+    const allocationCount = await tx.paymentAllocation.count({ where: { shipmentId: id } });
+    if (shipment.paidBaseNio.gt(0) || allocationCount > 0) {
+      throw new HttpError(409, 'CANCEL_PAID_REQUIRES_REFUND');
+    }
+
+    const updated = await tx.shipment.update({
+      where: { id },
+      data: {
+        status: 'ANULADO',
+        cancelledAt: new Date(),
+        cancellationReason: reason,
+        version: { increment: 1 },
+      },
+    });
+    await tx.shipmentEvent.create({
+      data: {
+        shipmentId: id,
+        fromStatus: shipment.status,
+        toStatus: 'ANULADO',
+        location: shipment.branch.code,
+        notes: reason,
+        createdById: input.userId,
+      },
+    });
+    await writeAuditLog(tx, {
+      userId: input.userId,
+      action: 'SHIPMENT_CANCELLED',
+      entityType: 'Shipment',
+      entityId: id,
+      metadata: { trackingCode: updated.trackingCode, fromStatus: shipment.status, reason },
+      ipAddress: input.ipAddress,
+    });
+    return tx.shipment.findUniqueOrThrow({ where: { id }, include: shipmentInclude });
+  });
 }
 
 export type { ShipmentQuote };

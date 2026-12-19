@@ -1,11 +1,18 @@
 import { Router } from 'express';
+import { ShipmentStatus } from '@prisma/client';
 import { z } from 'zod';
 import type { AppLocals } from '../app.js';
 import { HttpError, asyncHandler } from '../http/errors.js';
 import { parseBody } from '../http/validate.js';
 import { assertBranchAccess, requireAuth, requireRole } from '../middleware/auth.js';
 import { quoteShipment } from '../services/pricing.service.js';
-import { createShipment, serializeShipment } from '../services/shipment.service.js';
+import {
+  cancelShipment,
+  createShipment,
+  getShipment,
+  listShipments,
+  serializeShipment,
+} from '../services/shipment.service.js';
 
 const decimalField = (maxDecimals: number) =>
   z
@@ -65,6 +72,27 @@ const createShipmentSchema = z
   })
   .strict();
 
+const optionalQueryString = (max: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().min(1).max(max).optional(),
+  );
+
+const listShipmentsQuerySchema = z.object({
+  branchId: optionalQueryString(64),
+  status: z.nativeEnum(ShipmentStatus).optional(),
+  customerId: optionalQueryString(64),
+  search: optionalQueryString(100),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+const cancelShipmentSchema = z
+  .object({
+    reason: z.string().trim().min(5).max(300),
+  })
+  .strict();
+
 export function createShipmentRouter(deps: AppLocals): Router {
   const router = Router();
   router.use(requireAuth(deps.prisma, deps.jwtSecret ?? ''));
@@ -97,6 +125,62 @@ export function createShipmentRouter(deps: AppLocals): Router {
         shipment: serializeShipment(result.shipment),
         replayed: result.replayed,
       });
+    }),
+  );
+
+  router.get(
+    '/',
+    requireRole('ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const query = parseBody(listShipmentsQuerySchema, req.query);
+      if (query.branchId) assertBranchAccess(req.auth, query.branchId);
+      const result = await listShipments(deps.prisma, {
+        branchId: query.branchId,
+        allowedBranchIds: req.auth.role === 'ADMIN' ? undefined : req.auth.branchIds,
+        status: query.status,
+        customerId: query.customerId,
+        search: query.search,
+        page: query.page,
+        limit: query.limit,
+      });
+      res.status(200).json({
+        shipments: result.shipments.map(serializeShipment),
+        pagination: {
+          page: query.page,
+          limit: query.limit,
+          total: result.total,
+          pages: Math.ceil(result.total / query.limit),
+        },
+      });
+    }),
+  );
+
+  router.get(
+    '/:id',
+    requireRole('ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const shipment = await getShipment(deps.prisma, req.params.id);
+      assertBranchAccess(req.auth, shipment.branchId);
+      res.status(200).json({ shipment: serializeShipment(shipment) });
+    }),
+  );
+
+  router.post(
+    '/:id/cancel',
+    requireRole('ADMIN', 'CAJERO'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const input = parseBody(cancelShipmentSchema, req.body);
+      const existing = await getShipment(deps.prisma, req.params.id);
+      assertBranchAccess(req.auth, existing.branchId);
+      const shipment = await cancelShipment(deps.prisma, req.params.id, {
+        reason: input.reason,
+        userId: req.auth.userId,
+        ipAddress: req.ip,
+      });
+      res.status(200).json({ shipment: serializeShipment(shipment) });
     }),
   );
 
