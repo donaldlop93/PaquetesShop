@@ -166,6 +166,16 @@ describe('general errands', () => {
     expect(byCode('2103.02').creditBase.toFixed(2)).toBe('650.00');
     expect(entry.lines.some((line) => line.account.code === '4101.04')).toBe(false);
     expect(entry.lines.some((line) => line.account.code === '1101.01')).toBe(false);
+
+    const receivable = await prisma.employeeReceivable.findFirst({ where: { generalErrandId: errand.id } });
+    expect(receivable).toMatchObject({
+      employeeId: courier.employeeId,
+      branchId: testBranchId,
+      sourceType: 'ERRAND_ADVANCE',
+      status: 'OPEN',
+      originJournalEntryId: errand.advanceJournalEntryId,
+    });
+    expect(receivable!.amountNio.toFixed(2)).toBe('650.00');
   });
 
   it('completes an errand, settles the advance and recognizes only the service fee as revenue; replays idempotently', async () => {
@@ -206,6 +216,15 @@ describe('general errands', () => {
     expect(byCode('1103.02').employeeId).toBe(courier.employeeId);
     expect(byCode('1101.01').debitBase.toFixed(2)).toBe('80.00');
     expect(byCode('4101.04').creditBase.toFixed(2)).toBe('80.00');
+
+    const settled = await prisma.employeeReceivable.findFirst({ where: { generalErrandId: errandId } });
+    expect(settled).toMatchObject({
+      employeeId: courier.employeeId,
+      sourceType: 'ERRAND_ADVANCE',
+      status: 'SETTLED',
+      settlementJournalEntryId: completion.id,
+    });
+    expect(settled!.settledAt).toBeTruthy();
 
     const replayRes = await request(app)
       .patch(`/api/v1/errands/${errandId}/complete`)

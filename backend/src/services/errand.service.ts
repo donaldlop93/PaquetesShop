@@ -159,6 +159,18 @@ export async function createErrand(
         ],
       });
       advanceJournalEntryId = entry.id;
+      await tx.employeeReceivable.create({
+        data: {
+          employeeId: courier.id,
+          branchId: errand.branchId,
+          sourceType: 'ERRAND_ADVANCE',
+          generalErrandId: errand.id,
+          amountNio: advance.toFixed(2),
+          status: 'OPEN',
+          originJournalEntryId: entry.id,
+          notes: `Fondo de terceros mandado ${errandCode}`,
+        },
+      });
     }
 
     await writeAuditLog(tx, {
@@ -234,6 +246,17 @@ export async function completeErrand(
         lines,
       });
       journalEntryId = entry.id;
+      if (advance.gt(0)) {
+        await tx.employeeReceivable.updateMany({
+          where: { generalErrandId: errand.id, sourceType: 'ERRAND_ADVANCE', status: 'OPEN' },
+          data: {
+            status: 'SETTLED',
+            settlementJournalEntryId: entry.id,
+            settledMethod: 'ERRAND_RENDITION',
+            settledAt: new Date(),
+          },
+        });
+      }
     }
 
     const updated = await tx.generalErrand.update({
