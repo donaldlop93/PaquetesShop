@@ -9,11 +9,12 @@ import { CustomersView } from './views/CustomersView';
 import { DeliveriesView } from './views/DeliveriesView';
 import { DashboardView } from './views/DashboardView';
 import { ExpensesView } from './views/ExpensesView';
+import { HrView } from './views/HrView';
 import { PaymentsView } from './views/PaymentsView';
 import { SettingsView } from './views/SettingsView';
 import { ShipmentsView } from './views/ShipmentsView';
 
-type ViewId = 'dashboard' | 'customers' | 'shipments' | 'deliveries' | 'cash' | 'payments' | 'accounting' | 'expenses' | 'settings';
+type ViewId = 'dashboard' | 'customers' | 'shipments' | 'deliveries' | 'cash' | 'payments' | 'accounting' | 'expenses' | 'hr' | 'settings';
 
 interface NavItem {
   id: ViewId;
@@ -31,6 +32,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'payments', label: 'Pagos', icon: 'receipt', roles: ['ADMIN', 'CAJERO'] },
   { id: 'accounting', label: 'Contabilidad', icon: 'chart', roles: ['ADMIN', 'CONTADOR'] },
   { id: 'expenses', label: 'Gastos', icon: 'receipt', roles: ['ADMIN', 'CAJERO', 'CONTADOR'] },
+  { id: 'hr', label: 'RRHH', icon: 'calendar', roles: ['ADMIN', 'CONTADOR', 'CAJERO', 'OPERADOR_BODEGA', 'REPARTIDOR'] },
   { id: 'settings', label: 'Configuración', icon: 'settings', roles: ['ADMIN'] },
 ];
 
@@ -43,6 +45,7 @@ const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   payments: { title: 'Pagos', subtitle: 'Cobros mixtos, crédito y recibos' },
   accounting: { title: 'Contabilidad', subtitle: 'Asientos, tasas y reportes' },
   expenses: { title: 'Gastos', subtitle: 'Gastos operativos, sobrantes y CxC empleados' },
+  hr: { title: 'RRHH', subtitle: 'Asistencia GPS, permisos y prestaciones MITRAB' },
   settings: { title: 'Configuración', subtitle: 'Sucursales, usuarios y reglas' },
 };
 
@@ -255,6 +258,15 @@ export function App() {
               role={session.user.role}
               branchId={activeBranchId}
               branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
+              onUnauthorized={handleUnauthorized}
+            />
+          )}
+          {view === 'hr' && (
+            <HrView
+              token={session.token}
+              role={session.user.role}
+              branchId={activeBranchId}
+              currentEmployeeId={session.user.employeeId ?? null}
               onUnauthorized={handleUnauthorized}
             />
           )}

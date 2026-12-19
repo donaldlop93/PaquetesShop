@@ -226,4 +226,46 @@ describe('api client', () => {
     expect(calls[6][0]).toBe('/api/v1/hr/employee-ar/r%201/settle');
     expect(JSON.parse(String(calls[6][1].body))).toEqual({ method: 'CASH_REPLENISHMENT', cashSessionId: 'cs1' });
   });
+
+  it('calls HR attendance, leave and benefits endpoints', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ records: [] }))
+      .mockResolvedValueOnce(jsonResponse({ record: { id: 'a1', replayed: false } }, 201))
+      .mockResolvedValueOnce(jsonResponse({ leaveRequests: [] }))
+      .mockResolvedValueOnce(jsonResponse({ leaveRequest: { id: 'l1', status: 'PENDING' } }, 201))
+      .mockResolvedValueOnce(jsonResponse({ leaveRequest: { id: 'l1', status: 'APPROVED' } }))
+      .mockResolvedValueOnce(jsonResponse({ preview: { employeeId: 'e1' } }))
+      .mockResolvedValueOnce(jsonResponse({ employees: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.listAttendance('token-123', { branchId: 'b1', from: '2026-12-19', to: '2026-12-19' });
+    await api.recordAttendance('token-123', {
+      idempotencyKey: '33333333-3333-4333-8333-333333333333',
+      type: 'CHECK_IN',
+      latitude: 13.0919,
+      longitude: -86.0,
+    });
+    await api.listLeaveRequests('token-123', { branchId: 'b1', status: 'PENDING' });
+    await api.createLeaveRequest('token-123', {
+      type: 'VACATION',
+      startDate: '2026-12-22',
+      endDate: '2026-12-24',
+      reason: 'Viaje familiar',
+    });
+    await api.resolveLeaveRequest('token-123', 'l 1', 'APPROVED');
+    await api.getBenefitsPreview('token-123', 'e1', '2026-12-19');
+    await api.listEmployees('token-123', 'b1');
+
+    const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(calls[0][0]).toBe('/api/v1/hr/attendance?branchId=b1&from=2026-12-19&to=2026-12-19');
+    expect(calls[1][0]).toBe('/api/v1/hr/attendance');
+    expect(calls[1][1].method).toBe('POST');
+    expect(calls[2][0]).toBe('/api/v1/hr/leave-requests?branchId=b1&status=PENDING');
+    expect(calls[3][0]).toBe('/api/v1/hr/leave-requests');
+    expect(calls[4][0]).toBe('/api/v1/hr/leave-requests/l%201/approve');
+    expect(JSON.parse(String(calls[4][1].body))).toEqual({ decision: 'APPROVED' });
+    expect(calls[5][0]).toBe('/api/v1/hr/employees/e1/benefits-preview?asOfDate=2026-12-19');
+    expect(calls[6][0]).toBe('/api/v1/hr/employees?branchId=b1');
+  });
 });

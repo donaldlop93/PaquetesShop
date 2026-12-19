@@ -19,6 +19,7 @@ import { createDeliveryZoneRouter } from './routes/deliveryZone.routes.js';
 import { createEmployeeReceivableRouter } from './routes/employeeReceivable.routes.js';
 import { createErrandRouter } from './routes/errand.routes.js';
 import { createExpenseRouter } from './routes/expense.routes.js';
+import { createHrRouter } from './routes/hr.routes.js';
 import { createExchangeRateRouter } from './routes/exchangeRate.routes.js';
 import { createJournalRouter } from './routes/journal.routes.js';
 import { createPaymentRouter } from './routes/payment.routes.js';
@@ -86,6 +87,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     app.use('/api/v1/uploads', createUploadRouter(locals));
     app.use('/api/v1/cash-overages', createCashOverageRouter(locals));
     app.use('/api/v1/hr/employee-ar', createEmployeeReceivableRouter(locals));
+    app.use('/api/v1/hr', createHrRouter(locals));
     app.use('/api/v1/payments', createPaymentRouter(locals));
     app.use('/api/v1/delivery-zones', createDeliveryZoneRouter(locals));
     app.use('/api/v1/delivery-runs', createDeliveryRunRouter(locals));

@@ -136,6 +136,114 @@ export interface CashOverage {
   createdAt: string;
 }
 
+export type AttendanceType = 'CHECK_IN' | 'LUNCH_OUT' | 'LUNCH_IN' | 'CHECK_OUT';
+export type LeaveType = 'VACATION' | 'SICK' | 'UNPAID' | 'MATERNITY';
+
+export interface Employee {
+  id: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  username: string;
+  branchId: string;
+  branch: { id: string; code: string; name: string };
+  nationalId: string;
+  inssNumber: string | null;
+  hireDate: string;
+  terminationDate: string | null;
+  baseSalaryNio: string;
+  vacationDaysTaken: string;
+  isCourier: boolean;
+  vehiclePlate: string | null;
+  outsideGeofenceOk: boolean;
+}
+
+export interface CreateEmployeeInput {
+  userId: string;
+  branchId: string;
+  nationalId: string;
+  inssNumber?: string | null;
+  hireDate: string;
+  baseSalaryNio: string;
+  isCourier?: boolean;
+  vehiclePlate?: string | null;
+  outsideGeofenceOk?: boolean;
+}
+
+export interface UpdateEmployeeInput {
+  nationalId?: string;
+  inssNumber?: string | null;
+  hireDate?: string;
+  terminationDate?: string | null;
+  baseSalaryNio?: string;
+  vacationDaysTaken?: string;
+  isCourier?: boolean;
+  vehiclePlate?: string | null;
+  outsideGeofenceOk?: boolean;
+}
+
+export interface AttendanceRecord {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  branchId: string;
+  type: AttendanceType;
+  clientRecordedAt: string | null;
+  recordedAt: string;
+  isOfflineSync: boolean;
+  latitude: string;
+  longitude: string;
+  accuracyMeters: string;
+  distanceMeters: string;
+  outOfGeofenceFlag: boolean;
+  lowAccuracyFlag: boolean;
+  replayed?: boolean;
+}
+
+export interface AttendanceInput {
+  idempotencyKey: string;
+  type: AttendanceType;
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number | null;
+  clientRecordedAt?: string | null;
+  isOfflineSync?: boolean;
+}
+
+export interface LeaveRequest {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  daysCount: string;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  approvedById: string | null;
+  createdAt: string;
+}
+
+export interface LeaveRequestInput {
+  type: LeaveType;
+  startDate: string;
+  endDate: string;
+  reason: string;
+}
+
+export interface BenefitsPreview {
+  employeeId: string;
+  employee: Employee;
+  asOfDate: string;
+  monthlySalaryNio: string;
+  configEffectiveFrom: string;
+  vacationBalance: { daysWorked: number; accruedDays: string; takenDays: string; balanceDays: string };
+  severance: { totalDays: number; fullYears: number; days: string; amountNio: string | null };
+  aguinaldo: { periodStart: string; periodEnd: string; daysInPeriod: number; accruedNio: string };
+  inss: { grossNio: string; contributionBaseNio: string; employeeNio: string; employerNio: string; inatecNio: string; minimumWageWarning: boolean };
+  ir: { monthlyRetentionNio: string; netNio: string };
+}
+
 export interface EmployeeReceivable {
   id: string;
   employeeId: string;
@@ -803,6 +911,58 @@ export const api = {
     input: { method: 'CASH_REPLENISHMENT' | 'BANK_TRANSFER'; cashSessionId?: string },
   ): Promise<{ receivable: EmployeeReceivable }> {
     return post(`/api/v1/hr/employee-ar/${encodeURIComponent(id)}/settle`, token, input);
+  },
+  listEmployees(token: string, branchId?: string): Promise<{ employees: Employee[] }> {
+    const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+    return request(`/api/v1/hr/employees${query}`, { method: 'GET' }, token);
+  },
+  createEmployee(token: string, input: CreateEmployeeInput): Promise<{ employee: Employee }> {
+    return post('/api/v1/hr/employees', token, input);
+  },
+  updateEmployee(token: string, id: string, input: UpdateEmployeeInput): Promise<{ employee: Employee }> {
+    return patch(`/api/v1/hr/employees/${encodeURIComponent(id)}`, token, input);
+  },
+  recordAttendance(token: string, input: AttendanceInput): Promise<{ record: AttendanceRecord }> {
+    return post('/api/v1/hr/attendance', token, input);
+  },
+  listAttendance(
+    token: string,
+    query: { branchId?: string; employeeId?: string; from?: string; to?: string; limit?: number } = {},
+  ): Promise<{ records: AttendanceRecord[] }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value));
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/hr/attendance${suffix}`, { method: 'GET' }, token);
+  },
+  correctAttendance(
+    token: string,
+    id: string,
+    input: { reason: string; type?: AttendanceType; clientRecordedAt?: string | null },
+  ): Promise<{ record: AttendanceRecord }> {
+    return post(`/api/v1/hr/attendance/${encodeURIComponent(id)}/correct`, token, input);
+  },
+  createLeaveRequest(token: string, input: LeaveRequestInput): Promise<{ leaveRequest: LeaveRequest }> {
+    return post('/api/v1/hr/leave-requests', token, input);
+  },
+  listLeaveRequests(
+    token: string,
+    query: { branchId?: string; employeeId?: string; status?: LeaveRequest['status']; limit?: number } = {},
+  ): Promise<{ leaveRequests: LeaveRequest[] }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== '') params.set(key, String(value));
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/hr/leave-requests${suffix}`, { method: 'GET' }, token);
+  },
+  resolveLeaveRequest(
+    token: string,
+    id: string,
+    decision: 'APPROVED' | 'REJECTED',
+  ): Promise<{ leaveRequest: LeaveRequest }> {
+    return post(`/api/v1/hr/leave-requests/${encodeURIComponent(id)}/approve`, token, { decision });
+  },
+  getBenefitsPreview(token: string, employeeId: string, asOfDate?: string): Promise<{ preview: BenefitsPreview }> {
+    const query = asOfDate ? `?asOfDate=${encodeURIComponent(asOfDate)}` : '';
+    return request(`/api/v1/hr/employees/${encodeURIComponent(employeeId)}/benefits-preview${query}`, { method: 'GET' }, token);
   },
   listCustomers(token: string, search?: string): Promise<{ customers: Customer[]; total: number }> {
     const query = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
