@@ -26,6 +26,24 @@ const createSchema = z
     currency: z.enum(['NIO', 'USD']),
     amountOriginal: moneyField,
     receiptImageUrl: z.string().trim().max(300).nullish(),
+    payable: z
+      .object({
+        supplierId: z.string().trim().min(1).max(64),
+        invoiceNumber: z.string().trim().min(1).max(60),
+        installments: z
+          .array(
+            z
+              .object({
+                dueDate: z.string().trim().refine(isDateOnlyString, 'invalid date'),
+                amountOriginal: moneyField,
+              })
+              .strict(),
+          )
+          .min(1)
+          .max(24),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

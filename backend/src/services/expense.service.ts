@@ -1,4 +1,4 @@
-import type { Currency, PrismaClient } from '@prisma/client';
+import { Prisma, type Currency, type PrismaClient } from '@prisma/client';
 import { HttpError } from '../http/errors.js';
 import type { AuthContext } from '../types/express.js';
 import { dateOnlyToUtcDate, formatDateOnly, isDateOnlyString } from '../utils/accounting-date.js';
@@ -6,16 +6,20 @@ import { roundHalfUp, toDecimal } from '../utils/decimal.js';
 import { postJournalEntryInTransaction } from './accounting.service.js';
 import { writeAuditLog } from './audit.service.js';
 import { resolveExchangeRate } from './exchange-rate.service.js';
-
-const PAYMENT_ACCOUNTS: Record<string, { currency: Currency | null; cash: boolean }> = {
-  '1101.01': { currency: 'NIO', cash: true },
-  '1101.02': { currency: 'USD', cash: true },
-  '1102.01': { currency: 'NIO', cash: false },
-  '1102.02': { currency: 'USD', cash: false },
-  '2101.01': { currency: null, cash: false },
-};
+import { PAYMENT_ACCOUNTS } from './payment-accounts.js';
 
 const RECEIPT_PATTERN = /^\/api\/v1\/uploads\/[0-9a-f-]{36}\.(jpg|webp)$/;
+const CXP_PAYMENT_ACCOUNT = '2101.01';
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
+
+export interface CreateExpensePayableInput {
+  supplierId: string;
+  invoiceNumber: string;
+  installments: Array<{ dueDate: string; amountOriginal: string }>;
+}
 
 export interface CreateExpenseInput {
   branchId?: string;
@@ -28,6 +32,7 @@ export interface CreateExpenseInput {
   currency: Currency;
   amountOriginal: string;
   receiptImageUrl?: string | null;
+  payable?: CreateExpensePayableInput;
 }
 
 export interface ListExpensesInput {
@@ -53,6 +58,7 @@ type ExpenseWithSession = {
   amountBaseNio: { toFixed: (digits: number) => string };
   receiptImageUrl: string | null;
   journalEntryId: string | null;
+  payableId: string | null;
   createdById: string;
   createdAt: Date;
 };
@@ -73,6 +79,7 @@ export function serializeExpense(expense: ExpenseWithSession) {
     amountBaseNio: expense.amountBaseNio.toFixed(2),
     receiptImageUrl: expense.receiptImageUrl,
     journalEntryId: expense.journalEntryId,
+    payableId: expense.payableId ?? null,
     createdById: expense.createdById,
     createdAt: expense.createdAt.toISOString(),
   };
@@ -88,6 +95,12 @@ export async function createExpense(
   const expenseDate = dateOnlyToUtcDate(input.expenseDate);
   const payment = PAYMENT_ACCOUNTS[input.paymentAcctCode];
   if (!payment) throw new HttpError(422, 'INVALID_PAYMENT_ACCOUNT');
+  if (input.paymentAcctCode === CXP_PAYMENT_ACCOUNT && !input.payable) {
+    throw new HttpError(422, 'PAYABLE_DETAILS_REQUIRED');
+  }
+  if (input.paymentAcctCode !== CXP_PAYMENT_ACCOUNT && input.payable) {
+    throw new HttpError(422, 'PAYABLE_NOT_APPLICABLE');
+  }
   if (payment.currency && payment.currency !== input.currency) {
     throw new HttpError(422, 'PAYMENT_CURRENCY_MISMATCH');
   }
@@ -146,6 +159,52 @@ export async function createExpense(
     }
     const amountBaseNio = roundHalfUp(amountOriginal.mul(rate));
 
+    let payablePlan: {
+      supplierId: string;
+      invoiceNumber: string;
+      dueDate: Date;
+      installments: Array<{ dueDate: Date; amountOriginal: ReturnType<typeof roundHalfUp>; amountBaseNio: ReturnType<typeof roundHalfUp> }>;
+    } | null = null;
+    if (input.payable) {
+      const supplier = await tx.supplier.findUnique({ where: { id: input.payable.supplierId } });
+      if (!supplier) throw new HttpError(404, 'SUPPLIER_NOT_FOUND');
+
+      const parsedInstallments = input.payable.installments.map((item) => {
+        if (!isDateOnlyString(item.dueDate)) throw new HttpError(422, 'INVALID_INSTALLMENT_DUE_DATE');
+        const dueDate = dateOnlyToUtcDate(item.dueDate);
+        if (dueDate.getTime() < expenseDate.getTime()) {
+          throw new HttpError(422, 'INVALID_INSTALLMENT_DUE_DATE');
+        }
+        return { dueDate, amountOriginal: roundHalfUp(item.amountOriginal) };
+      });
+      if (!parsedInstallments.length) throw new HttpError(422, 'INSTALLMENT_SUM_MISMATCH');
+      const installmentSum = parsedInstallments.reduce(
+        (sum, item) => sum.plus(item.amountOriginal),
+        toDecimal(0),
+      );
+      if (!installmentSum.eq(amountOriginal)) throw new HttpError(422, 'INSTALLMENT_SUM_MISMATCH');
+
+      let allocatedBase = toDecimal(0);
+      const installments = parsedInstallments.map((item, index) => {
+        const installmentBaseNio =
+          index === parsedInstallments.length - 1
+            ? amountBaseNio.minus(allocatedBase)
+            : roundHalfUp(item.amountOriginal.mul(rate));
+        allocatedBase = allocatedBase.plus(installmentBaseNio);
+        return { ...item, amountBaseNio: installmentBaseNio };
+      });
+      const dueDate = parsedInstallments.reduce(
+        (earliest, item) => (item.dueDate.getTime() < earliest.getTime() ? item.dueDate : earliest),
+        parsedInstallments[0].dueDate,
+      );
+      payablePlan = {
+        supplierId: input.payable.supplierId,
+        invoiceNumber: input.payable.invoiceNumber.trim(),
+        dueDate,
+        installments,
+      };
+    }
+
     const expense = await tx.businessExpense.create({
       data: {
         branchId,
@@ -191,9 +250,42 @@ export async function createExpense(
       ],
     });
 
+    let payableId: string | null = null;
+    if (payablePlan) {
+      try {
+        const payable = await tx.payable.create({
+          data: {
+            branchId,
+            supplierId: payablePlan.supplierId,
+            invoiceNumber: payablePlan.invoiceNumber,
+            currency: input.currency,
+            exchangeRate: rate.toFixed(4),
+            totalOriginal: amountOriginal.toFixed(2),
+            totalBaseNio: amountBaseNio.toFixed(2),
+            paidBaseNio: '0.00',
+            dueDate: payablePlan.dueDate,
+            journalEntryId: entry.id,
+          },
+        });
+        payableId = payable.id;
+        await tx.payableInstallment.createMany({
+          data: payablePlan.installments.map((item, index) => ({
+            payableId: payable.id,
+            installmentNumber: index + 1,
+            dueDate: item.dueDate,
+            amountOriginal: item.amountOriginal.toFixed(2),
+            amountBaseNio: item.amountBaseNio.toFixed(2),
+          })),
+        });
+      } catch (error) {
+        if (isUniqueConstraintError(error)) throw new HttpError(409, 'PAYABLE_DUPLICATE_INVOICE');
+        throw error;
+      }
+    }
+
     const updated = await tx.businessExpense.update({
       where: { id: expense.id },
-      data: { journalEntryId: entry.id },
+      data: { journalEntryId: entry.id, payableId },
     });
 
     await writeAuditLog(tx, {
@@ -208,6 +300,9 @@ export async function createExpense(
         paymentAcctCode: input.paymentAcctCode,
         amountBaseNio: amountBaseNio.toFixed(2),
         journalEntryId: entry.id,
+        ...(payableId && input.payable
+          ? { payableId, supplierId: input.payable.supplierId, invoiceNumber: input.payable.invoiceNumber.trim() }
+          : {}),
       },
       ipAddress: ipAddress ?? null,
     });

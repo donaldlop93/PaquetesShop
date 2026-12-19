@@ -6,6 +6,7 @@ import { PrismaClient, type UserRole } from '@prisma/client';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app';
 import { signAccessToken } from '../../src/lib/jwt';
+import { roundHalfUp, toDecimal } from '../../src/utils/decimal';
 import { closePool } from './helpers';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -21,6 +22,9 @@ const created = {
   sessionIds: [] as string[],
   expenseIds: [] as string[],
   employeeIds: [] as string[],
+  supplierIds: [] as string[],
+  payableIds: [] as string[],
+  exchangeRateIds: [] as string[],
 };
 
 function suffix() {
@@ -96,6 +100,37 @@ async function openSession(auth: string, branchId: string, nio = '100.00', usd =
   return response.body.session as { id: string };
 }
 
+async function makeSupplier(currency: 'USD' | 'NIO' = 'USD') {
+  const tag = suffix();
+  const supplier = await prisma.supplier.create({
+    data: {
+      code: `SUP_${tag}`.toUpperCase().slice(0, 20),
+      name: `Proveedor gasto ${tag}`,
+      currency,
+    },
+  });
+  created.supplierIds.push(supplier.id);
+  return supplier;
+}
+
+async function ensureExchangeRate(date: string, officialRate: string) {
+  const rateDate = new Date(`${date}T00:00:00.000Z`);
+  const existing = await prisma.exchangeRate.findUnique({ where: { rateDate } });
+  if (existing) return existing.officialRate.toFixed(4);
+  const row = await prisma.exchangeRate.create({
+    data: {
+      rateDate,
+      officialRate,
+      buyRate: officialRate,
+      sellRate: officialRate,
+      source: 'TEST',
+      createdById: 'test-fixture',
+    },
+  });
+  created.exchangeRateIds.push(row.id);
+  return row.officialRate.toFixed(4);
+}
+
 async function cleanup() {
   const sourceIds = [...created.sessionIds, ...created.expenseIds];
   const entries = sourceIds.length
@@ -108,6 +143,42 @@ async function cleanup() {
       await tx.journalEntry.deleteMany({ where: { id: { in: entries.map((e) => e.id) } } });
     }
     if (created.expenseIds.length) await tx.businessExpense.deleteMany({ where: { id: { in: created.expenseIds } } });
+    if (created.supplierIds.length || created.payableIds.length) {
+      const payables = await tx.payable.findMany({
+        where: {
+          OR: [
+            ...(created.supplierIds.length ? [{ supplierId: { in: created.supplierIds } }] : []),
+            ...(created.payableIds.length ? [{ id: { in: created.payableIds } }] : []),
+          ],
+        },
+        select: { id: true },
+      });
+      const payableIds = payables.map((p) => p.id);
+      if (payableIds.length) {
+        const payments = await tx.payablePayment.findMany({
+          where: { payableId: { in: payableIds } },
+          select: { id: true },
+        });
+        if (payments.length) {
+          await tx.payablePaymentAllocation.deleteMany({
+            where: { paymentId: { in: payments.map((p) => p.id) } },
+          });
+        }
+        await tx.payablePaymentAllocation.deleteMany({
+          where: { installment: { payableId: { in: payableIds } } },
+        });
+        await tx.payablePayment.deleteMany({ where: { payableId: { in: payableIds } } });
+        await tx.payableInstallment.deleteMany({ where: { payableId: { in: payableIds } } });
+        await tx.businessExpense.deleteMany({ where: { payableId: { in: payableIds } } });
+        await tx.payable.deleteMany({ where: { id: { in: payableIds } } });
+      }
+    }
+    if (created.supplierIds.length) {
+      await tx.supplier.deleteMany({ where: { id: { in: created.supplierIds } } });
+    }
+    if (created.exchangeRateIds.length) {
+      await tx.exchangeRate.deleteMany({ where: { id: { in: created.exchangeRateIds } } });
+    }
     if (created.sessionIds.length) {
       await tx.employeeReceivable.deleteMany({ where: { cashSessionId: { in: created.sessionIds } } });
       await tx.cashOverage.deleteMany({ where: { cashSessionId: { in: created.sessionIds } } });
@@ -130,6 +201,9 @@ async function cleanup() {
   created.sessionIds = [];
   created.expenseIds = [];
   created.employeeIds = [];
+  created.supplierIds = [];
+  created.payableIds = [];
+  created.exchangeRateIds = [];
 }
 
 beforeAll(async () => {
@@ -387,5 +461,307 @@ describe('expense routes and private uploads', () => {
       .send(Buffer.concat([jpeg, Buffer.alloc(2 * 1024 * 1024)]));
     expect(tooLarge.status).toBe(413);
     expect(tooLarge.body.error).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  it('crea gasto CxP con proveedor, factura y cuotas en una transaccion', async () => {
+    const branch = await mainBranch();
+    const contador = await makeUser('CONTADOR', [branch.id]);
+    const auth = tokenFor(contador.user, branch.id);
+    const supplier = await makeSupplier('USD');
+    const rate = await ensureExchangeRate('2026-12-10', '36.7000');
+    const expectedBase = roundHalfUp(toDecimal('100.00').mul(rate));
+
+    const response = await request(app)
+      .post('/api/v1/expenses')
+      .set('Authorization', auth)
+      .send({
+        branchId: branch.id,
+        expenseDate: '2026-12-10',
+        category: 'Mercadería',
+        expenseAcctCode: '5201.01',
+        paymentAcctCode: '2101.01',
+        description: 'Compra a proveedor con cuotas',
+        currency: 'USD',
+        amountOriginal: '100.00',
+        payable: {
+          supplierId: supplier.id,
+          invoiceNumber: 'FAC-100',
+          installments: [
+            { dueDate: '2027-01-10', amountOriginal: '60.00' },
+            { dueDate: '2027-02-10', amountOriginal: '40.00' },
+          ],
+        },
+      });
+    expect(response.status).toBe(201);
+    const expenseId = response.body.expense.id as string;
+    created.expenseIds.push(expenseId);
+    expect(typeof response.body.expense.payableId).toBe('string');
+    const payableId = response.body.expense.payableId as string;
+    created.payableIds.push(payableId);
+    const journalEntryId = response.body.journalEntryId as string;
+
+    const stored = await prisma.businessExpense.findUniqueOrThrow({ where: { id: expenseId } });
+    expect(stored.payableId).toBe(payableId);
+    expect(stored.journalEntryId).toBe(journalEntryId);
+
+    const payable = await prisma.payable.findUniqueOrThrow({
+      where: { id: payableId },
+      include: { installments: { orderBy: { installmentNumber: 'asc' } } },
+    });
+    expect(payable.supplierId).toBe(supplier.id);
+    expect(payable.branchId).toBe(branch.id);
+    expect(payable.invoiceNumber).toBe('FAC-100');
+    expect(payable.currency).toBe('USD');
+    expect(payable.exchangeRate.toFixed(4)).toBe(rate);
+    expect(payable.totalOriginal.toFixed(2)).toBe('100.00');
+    expect(payable.totalBaseNio.toFixed(2)).toBe(expectedBase.toFixed(2));
+    expect(payable.paidBaseNio.toFixed(2)).toBe('0.00');
+    expect(payable.dueDate.toISOString().slice(0, 10)).toBe('2027-01-10');
+    expect(payable.journalEntryId).toBe(journalEntryId);
+    expect(
+      payable.installments.map((item) => ({
+        number: item.installmentNumber,
+        dueDate: item.dueDate.toISOString().slice(0, 10),
+        amountOriginal: item.amountOriginal.toFixed(2),
+      })),
+    ).toEqual([
+      { number: 1, dueDate: '2027-01-10', amountOriginal: '60.00' },
+      { number: 2, dueDate: '2027-02-10', amountOriginal: '40.00' },
+    ]);
+    const firstBase = roundHalfUp(toDecimal('60.00').mul(rate));
+    expect(payable.installments[0].amountBaseNio.toFixed(2)).toBe(firstBase.toFixed(2));
+    const installmentBaseSum = payable.installments.reduce(
+      (sum, item) => sum.plus(item.amountBaseNio.toFixed(2)),
+      toDecimal(0),
+    );
+    expect(installmentBaseSum.toFixed(2)).toBe(payable.totalBaseNio.toFixed(2));
+
+    const entry = await prisma.journalEntry.findUniqueOrThrow({
+      where: { id: journalEntryId },
+      include: { lines: { include: { account: true } } },
+    });
+    expect(entry.sourceModule).toBe('EXPENSE');
+    expect(entry.sourceId).toBe(expenseId);
+    expect(entry.lines).toHaveLength(2);
+    const expenseLine = entry.lines.find((line) => line.account.code === '5201.01');
+    const payableLine = entry.lines.find((line) => line.account.code === '2101.01');
+    expect(expenseLine?.debitBase.toFixed(2)).toBe(payable.totalBaseNio.toFixed(2));
+    expect(expenseLine?.creditBase.toFixed(2)).toBe('0.00');
+    expect(payableLine?.creditBase.toFixed(2)).toBe(payable.totalBaseNio.toFixed(2));
+    expect(payableLine?.debitBase.toFixed(2)).toBe('0.00');
+    const totalDebit = entry.lines.reduce((sum, line) => sum.plus(line.debitBase.toFixed(2)), toDecimal(0));
+    const totalCredit = entry.lines.reduce((sum, line) => sum.plus(line.creditBase.toFixed(2)), toDecimal(0));
+    expect(totalDebit.toFixed(2)).toBe(totalCredit.toFixed(2));
+
+    const audit = await prisma.auditLog.findFirst({
+      where: { action: 'EXPENSE_CREATED', entityType: 'BusinessExpense', entityId: expenseId },
+    });
+    expect(audit?.metadata).toMatchObject({
+      payableId,
+      supplierId: supplier.id,
+      invoiceNumber: 'FAC-100',
+    });
+
+    const list = await request(app)
+      .get(`/api/v1/expenses?branchId=${branch.id}`)
+      .set('Authorization', auth);
+    expect(list.status).toBe(200);
+    const listed = list.body.expenses.find((item: { id: string }) => item.id === expenseId);
+    expect(listed?.payableId).toBe(payableId);
+  });
+
+  it('absorbe el redondeo en la ultima cuota para cuadrar la base NIO', async () => {
+    const branch = await mainBranch();
+    const contador = await makeUser('CONTADOR', [branch.id]);
+    const auth = tokenFor(contador.user, branch.id);
+    const supplier = await makeSupplier('USD');
+    const rate = await ensureExchangeRate('2026-12-10', '36.5555');
+    const totalBase = roundHalfUp(toDecimal('100.00').mul(rate));
+    const firstBase = roundHalfUp(toDecimal('33.33').mul(rate));
+
+    const response = await request(app)
+      .post('/api/v1/expenses')
+      .set('Authorization', auth)
+      .send({
+        branchId: branch.id,
+        expenseDate: '2026-12-10',
+        category: 'Mercadería',
+        expenseAcctCode: '5201.01',
+        paymentAcctCode: '2101.01',
+        description: 'Compra CxP con redondeo en cuotas',
+        currency: 'USD',
+        amountOriginal: '100.00',
+        payable: {
+          supplierId: supplier.id,
+          invoiceNumber: 'FAC-RND',
+          installments: [
+            { dueDate: '2027-01-10', amountOriginal: '33.33' },
+            { dueDate: '2027-02-10', amountOriginal: '33.33' },
+            { dueDate: '2027-03-10', amountOriginal: '33.34' },
+          ],
+        },
+      });
+    expect(response.status).toBe(201);
+    created.expenseIds.push(response.body.expense.id);
+    created.payableIds.push(response.body.expense.payableId);
+    const payable = await prisma.payable.findUniqueOrThrow({
+      where: { id: response.body.expense.payableId },
+      include: { installments: { orderBy: { installmentNumber: 'asc' } } },
+    });
+    const bases = payable.installments.map((item) => item.amountBaseNio.toFixed(2));
+    expect(bases).toEqual([
+      firstBase.toFixed(2),
+      firstBase.toFixed(2),
+      totalBase.minus(firstBase).minus(firstBase).toFixed(2),
+    ]);
+    expect(payable.totalBaseNio.toFixed(2)).toBe(totalBase.toFixed(2));
+  });
+
+  it('rechaza gasto CxP sin datos de payable o con datos en pago no CxP', async () => {
+    const branch = await mainBranch();
+    const contador = await makeUser('CONTADOR', [branch.id]);
+    const auth = tokenFor(contador.user, branch.id);
+    const supplier = await makeSupplier('NIO');
+    const base = {
+      branchId: branch.id,
+      expenseDate: '2026-12-10',
+      category: 'Mercadería',
+      expenseAcctCode: '5201.01',
+      description: 'Compra sin datos CxP validos',
+      currency: 'NIO',
+      amountOriginal: '50.00',
+    };
+
+    const missing = await request(app)
+      .post('/api/v1/expenses')
+      .set('Authorization', auth)
+      .send({ ...base, paymentAcctCode: '2101.01' });
+    expect(missing.status).toBe(422);
+    expect(missing.body.error).toBe('PAYABLE_DETAILS_REQUIRED');
+
+    const notApplicable = await request(app)
+      .post('/api/v1/expenses')
+      .set('Authorization', auth)
+      .send({
+        ...base,
+        paymentAcctCode: '1101.01',
+        payable: {
+          supplierId: supplier.id,
+          invoiceNumber: 'FAC-NA',
+          installments: [{ dueDate: '2027-01-10', amountOriginal: '50.00' }],
+        },
+      });
+    expect(notApplicable.status).toBe(422);
+    expect(notApplicable.body.error).toBe('PAYABLE_NOT_APPLICABLE');
+
+    expect(
+      await prisma.businessExpense.count({ where: { branchId: branch.id, description: base.description } }),
+    ).toBe(0);
+  });
+
+  it('valida proveedor, suma de cuotas, fechas y factura duplicada sin dejar residuos', async () => {
+    const branch = await makeBranch();
+    const contador = await makeUser('CONTADOR', [branch.id]);
+    const auth = tokenFor(contador.user, branch.id);
+    const supplier = await makeSupplier('USD');
+    await ensureExchangeRate('2026-12-10', '36.6243');
+    const description = 'Compra CxP con errores de validacion';
+    const base = {
+      branchId: branch.id,
+      expenseDate: '2026-12-10',
+      category: 'Mercadería',
+      expenseAcctCode: '5201.01',
+      paymentAcctCode: '2101.01',
+      description,
+      currency: 'USD',
+      amountOriginal: '100.00',
+    };
+    const validPayable = {
+      supplierId: supplier.id,
+      invoiceNumber: 'FAC-ERR',
+      installments: [
+        { dueDate: '2027-01-10', amountOriginal: '60.00' },
+        { dueDate: '2027-02-10', amountOriginal: '40.00' },
+      ],
+    };
+    const expenseCount = () =>
+      prisma.businessExpense.count({ where: { branchId: branch.id, description } });
+    const branchExpenseCount = () =>
+      prisma.businessExpense.count({ where: { branchId: branch.id } });
+    const branchEntryCount = () =>
+      prisma.journalEntry.count({ where: { branchId: branch.id, sourceModule: 'EXPENSE' } });
+
+    const missingSupplier = await request(app)
+      .post('/api/v1/expenses')
+      .set('Authorization', auth)
+      .send({ ...base, payable: { ...validPayable, supplierId: 'missing-supplier-id' } });
+    expect(missingSupplier.status).toBe(404);
+    expect(missingSupplier.body.error).toBe('SUPPLIER_NOT_FOUND');
+
+    const badSum = await request(app)
+      .post('/api/v1/expenses')
+      .set('Authorization', auth)
+      .send({
+        ...base,
+        payable: {
+          ...validPayable,
+          installments: [
+            { dueDate: '2027-01-10', amountOriginal: '60.00' },
+            { dueDate: '2027-02-10', amountOriginal: '30.00' },
+          ],
+        },
+      });
+    expect(badSum.status).toBe(422);
+    expect(badSum.body.error).toBe('INSTALLMENT_SUM_MISMATCH');
+
+    const badDueDate = await request(app)
+      .post('/api/v1/expenses')
+      .set('Authorization', auth)
+      .send({
+        ...base,
+        payable: {
+          ...validPayable,
+          installments: [
+            { dueDate: '2026-12-01', amountOriginal: '60.00' },
+            { dueDate: '2027-02-10', amountOriginal: '40.00' },
+          ],
+        },
+      });
+    expect(badDueDate.status).toBe(422);
+    expect(badDueDate.body.error).toBe('INVALID_INSTALLMENT_DUE_DATE');
+
+    expect(await expenseCount()).toBe(0);
+    expect(await branchExpenseCount()).toBe(0);
+    expect(await branchEntryCount()).toBe(0);
+    expect(await prisma.payable.count({ where: { supplierId: supplier.id } })).toBe(0);
+
+    const first = await request(app)
+      .post('/api/v1/expenses')
+      .set('Authorization', auth)
+      .send({ ...base, payable: validPayable });
+    expect(first.status).toBe(201);
+    created.expenseIds.push(first.body.expense.id);
+    created.payableIds.push(first.body.expense.payableId);
+    expect(await branchExpenseCount()).toBe(1);
+    expect(await branchEntryCount()).toBe(1);
+
+    const duplicateDescription = 'Compra CxP duplicada';
+    const duplicate = await request(app)
+      .post('/api/v1/expenses')
+      .set('Authorization', auth)
+      .send({
+        ...base,
+        description: duplicateDescription,
+        payable: { ...validPayable, invoiceNumber: ' FAC-ERR ' },
+      });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error).toBe('PAYABLE_DUPLICATE_INVOICE');
+    expect(await branchExpenseCount()).toBe(1);
+    expect(await branchEntryCount()).toBe(1);
+    expect(
+      await prisma.businessExpense.count({
+        where: { branchId: branch.id, description: duplicateDescription },
+      }),
+    ).toBe(0);
   });
 });
