@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canCancelShipments,
+  canManageCustomers,
+  describeError,
+  formatDate,
+  formatMoney,
+  shipmentStatusLabel,
+  statusTone,
+} from './format';
+
+describe('presentation helpers', () => {
+  it('formats NIO and USD amounts with fixed two decimals', () => {
+    expect(formatMoney('1234.5', 'NIO')).toBe('C$ 1,234.50');
+    expect(formatMoney('6.5', 'USD')).toBe('US$ 6.50');
+    expect(formatMoney(null, 'NIO')).toBe('C$ 0.00');
+  });
+
+  it('formats calendar dates deterministically in Spanish', () => {
+    expect(formatDate('2026-12-19T15:30:00.000Z')).toMatch(/19 dic 2026/);
+    expect(formatDate(null)).toBe('—');
+  });
+
+  it('translates API error codes to Spanish messages', () => {
+    expect(describeError(new Error('x'), { INVALID_PHONE: 'Teléfono inválido.' }, 'Fallback')).toBe('Fallback');
+    const apiError = Object.assign(new Error('INVALID_PHONE'), { code: 'INVALID_PHONE' });
+    expect(describeError(apiError, { INVALID_PHONE: 'Teléfono inválido.' }, 'Fallback')).toBe('Teléfono inválido.');
+  });
+
+  it('maps shipment statuses and tones', () => {
+    expect(shipmentStatusLabel('EN_PAIS_DESTINO')).toBe('En país de destino');
+    expect(statusTone('ENTREGADO')).toBe('success');
+    expect(statusTone('ANULADO')).toBe('danger');
+    expect(statusTone('EN_TRANSITO')).toBe('info');
+  });
+
+  it('enforces role capabilities used by the UI', () => {
+    expect(canManageCustomers('ADMIN')).toBe(true);
+    expect(canManageCustomers('CONTADOR')).toBe(false);
+    expect(canCancelShipments('CAJERO')).toBe(true);
+    expect(canCancelShipments('OPERADOR_BODEGA')).toBe(false);
+  });
+});

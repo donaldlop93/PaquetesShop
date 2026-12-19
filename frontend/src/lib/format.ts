@@ -1,0 +1,109 @@
+export const ROLE_LABELS: Record<string, string> = {
+  ADMIN: 'Administrador',
+  CAJERO: 'Cajero',
+  OPERADOR_BODEGA: 'Operador de bodega',
+  CONTADOR: 'Contador',
+  REPARTIDOR: 'Repartidor',
+};
+
+export const SHIPMENT_STATUS_LABELS: Record<string, string> = {
+  REGISTRADO: 'Registrado',
+  EN_BODEGA_MIAMI: 'En bodega Miami',
+  EN_TRANSITO: 'En tránsito',
+  EN_PAIS_DESTINO: 'En país de destino',
+  EN_BODEGA_JINOTEGA: 'En bodega Jinotega',
+  EN_RUTA_ENTREGA: 'En ruta de entrega',
+  ENTREGADO: 'Entregado',
+  DEVUELTO: 'Devuelto',
+  ANULADO: 'Anulado',
+  ABANDONADO: 'Abandonado',
+};
+
+export const PAYMENT_MODE_LABELS: Record<string, string> = {
+  PREPAID: 'Prepago',
+  FREIGHT_COLLECT: 'Flete por cobrar',
+  CREDIT: 'Crédito',
+  COD: 'Contra entrega',
+};
+
+export const MODALITY_LABELS: Record<string, string> = {
+  AIR: 'Aéreo',
+  MAR: 'Marítimo',
+  NATIONAL: 'Nacional',
+};
+
+export function formatMoney(value: string | number | null | undefined, currency: string): string {
+  const numeric = Number(value ?? 0);
+  const safe = Number.isFinite(numeric) ? numeric : 0;
+  const prefix = currency === 'USD' ? 'US$' : 'C$';
+  return `${prefix} ${safe.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function formatDate(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat('es-NI', {
+    timeZone: 'America/Managua',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+}
+
+export function formatDateTime(value: string | null | undefined): string {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat('es-NI', {
+    timeZone: 'America/Managua',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(date);
+}
+
+export function shipmentStatusLabel(status: string): string {
+  return SHIPMENT_STATUS_LABELS[status] ?? status;
+}
+
+export type Tone = 'success' | 'warning' | 'info' | 'danger' | 'neutral';
+
+export function statusTone(status: string): Tone {
+  if (status === 'ENTREGADO') return 'success';
+  if (status === 'ANULADO' || status === 'DEVUELTO' || status === 'ABANDONADO') return 'danger';
+  if (status === 'EN_TRANSITO' || status === 'EN_RUTA_ENTREGA' || status === 'EN_PAIS_DESTINO') return 'info';
+  if (status === 'EN_BODEGA_MIAMI' || status === 'EN_BODEGA_JINOTEGA') return 'warning';
+  return 'neutral';
+}
+
+export function canManageCustomers(role: string): boolean {
+  return ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA'].includes(role);
+}
+
+export function canCancelShipments(role: string): boolean {
+  return ['ADMIN', 'CAJERO'].includes(role);
+}
+
+export function describeError(
+  error: unknown,
+  messages: Record<string, string>,
+  fallback: string,
+): string {
+  if (
+    error &&
+    typeof error === 'object' &&
+    'code' in error &&
+    typeof (error as { code?: unknown }).code === 'string'
+  ) {
+    const code = (error as { code: string }).code;
+    return messages[code] ?? fallback;
+  }
+  if (error instanceof TypeError) return 'No se pudo conectar con el servidor.';
+  return fallback;
+}

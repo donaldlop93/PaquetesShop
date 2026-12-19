@@ -22,17 +22,248 @@ export interface LoginResponse {
   branches: Branch[];
 }
 
+export interface MeResponse {
+  user: AuthUser;
+  branches: Branch[];
+  activeBranchId: string;
+}
+
+export interface Customer {
+  id: string;
+  code: string;
+  fullName: string;
+  fiscalName: string | null;
+  taxId: string | null;
+  fiscalAddress: string | null;
+  nationalIdOrRuc: string | null;
+  phone: string;
+  email: string | null;
+  address: string | null;
+  creditLimitNio: string;
+  creditEnabled: boolean;
+  whatsappOptIn: boolean;
+  optInAt: string | null;
+  whatsappOptOutAt: string | null;
+  optInSource: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomerInput {
+  fullName: string;
+  phone: string;
+  email?: string | null;
+  address?: string | null;
+  fiscalName?: string | null;
+  taxId?: string | null;
+  nationalIdOrRuc?: string | null;
+  fiscalAddress?: string | null;
+  whatsappOptIn?: boolean;
+  creditEnabled?: boolean;
+  creditLimitNio?: string;
+}
+
+export interface Tariff {
+  id: string;
+  code: string;
+  name: string;
+  modality: string;
+  currency: 'USD' | 'NIO';
+  ratePerLb: string;
+  taxRate: string;
+  specialArticleFee: string;
+  isTaxable: boolean;
+  isActive: boolean;
+}
+
+export interface ShipmentQuote {
+  weightLb: string;
+  ratePerLb: string;
+  billableWeightLb: string;
+  currency: 'USD' | 'NIO';
+  exchangeRateUsed: string;
+  freightOriginal: string;
+  specialFeeOriginal: string;
+  discountPercent: string;
+  discountAmountOriginal: string;
+  subtotalOriginal: string;
+  taxOriginal: string;
+  totalOriginal: string;
+  freightNio: string;
+  specialFeeNio: string;
+  discountAmountNio: string;
+  subtotalNio: string;
+  taxNio: string;
+  totalNio: string;
+  freightUsd: string;
+  specialFeeUsd: string;
+  discountAmountUsd: string;
+  subtotalUsd: string;
+  taxUsd: string;
+  totalUsd: string;
+  tariff: {
+    id: string;
+    code: string;
+    name: string;
+    modality: string;
+    currency: 'USD' | 'NIO';
+    ratePerLb: string;
+    taxRate: string;
+    specialArticleFee: string;
+    isTaxable: boolean;
+  };
+  customerId: string | null;
+  discountRuleId: string | null;
+  discountScope: 'CUSTOMER' | 'TARIFF' | null;
+  exchangeRateDate: string;
+  rateStaleAlert: boolean;
+}
+
+export interface ShipmentEvent {
+  id: string;
+  fromStatus: string | null;
+  toStatus: string;
+  location: string;
+  notes: string | null;
+  createdById: string | null;
+  createdAt: string;
+}
+
+export interface Shipment {
+  id: string;
+  trackingCode: string;
+  cargotrackRef: string | null;
+  warehouseReceiptId: string | null;
+  warehouseReceipt: {
+    id: string;
+    number: string;
+    pieces: number;
+    grossWeight: string;
+    notes: string | null;
+  } | null;
+  carrierTracking: string | null;
+  reconciliationStatus: string;
+  branchId: string;
+  customerId: string | null;
+  tariffId: string;
+  modality: string;
+  declaredWeightLb: string;
+  verifiedWeightLb: string | null;
+  weightDifferenceLb: string | null;
+  lengthIn: string | null;
+  widthIn: string | null;
+  heightIn: string | null;
+  isSpecialArticle: boolean;
+  specialFeeAmount: string;
+  declaredValueUsd: string | null;
+  description: string;
+  currency: 'USD' | 'NIO';
+  exchangeRateUsed: string;
+  tariffRateSnapshot: string | null;
+  isTaxableSnapshot: boolean;
+  discountPercent: string;
+  discountAmountNio: string;
+  discountAmountUsd: string;
+  subtotalOriginal: string;
+  taxOriginal: string;
+  totalOriginal: string;
+  totalBaseNio: string;
+  paidBaseNio: string;
+  codAmountNio: string;
+  paymentMode: string;
+  status: string;
+  deliveryAddress: string | null;
+  deliveryFeeNio: string;
+  deliveryAttemptCount: number;
+  whatsappOptIn: boolean;
+  cancelledAt: string | null;
+  cancellationReason: string | null;
+  createdAt: string;
+  updatedAt: string;
+  events: ShipmentEvent[];
+}
+
+export interface CreateShipmentInput {
+  idempotencyKey: string;
+  branchId: string;
+  customerId?: string | null;
+  tariffId: string;
+  weightLb: string;
+  lengthIn?: string | null;
+  widthIn?: string | null;
+  heightIn?: string | null;
+  isSpecialArticle?: boolean;
+  declaredValueUsd?: string | null;
+  codAmountNio?: string | null;
+  paymentMode?: 'PREPAID' | 'FREIGHT_COLLECT' | 'CREDIT' | 'COD';
+  description: string;
+  warehouseReceipt?: {
+    number: string;
+    pieces: number;
+    grossWeightLb: string;
+    notes?: string | null;
+  } | null;
+  carrierTracking?: string | null;
+}
+
+export interface ShipmentListQuery {
+  branchId?: string;
+  status?: string;
+  customerId?: string;
+  search?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface Pagination {
+  page: number;
+  limit: number;
+  total: number;
+  pages: number;
+}
+
+export interface ImportRowResult {
+  rowNumber: number;
+  status: 'NUEVA_GUIA' | 'CONCILIAR_INGRESO' | 'DISCREPANCIA_PESO' | 'ERROR';
+  trackingCode?: string;
+  shipmentId?: string;
+  warehouseReceipt?: string;
+  messages: string[];
+  changed?: boolean;
+  weightBeforeLb?: string;
+  weightAfterLb?: string;
+  totalBeforeNio?: string;
+  totalAfterNio?: string;
+  incidentCreated?: boolean;
+}
+
+export interface ImportResult {
+  dryRun: boolean;
+  summary: {
+    total: number;
+    nuevasGuias: number;
+    conciliadas: number;
+    discrepanciasPeso: number;
+    errores: number;
+  };
+  rows: ImportRowResult[];
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly code: string,
   ) {
     super(code);
+    this.name = 'ApiError';
   }
 }
 
-async function request<T>(path: string, init: RequestInit): Promise<T> {
-  const response = await fetch(path, init);
+async function request<T>(path: string, init: RequestInit, token?: string): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (init.body) headers.set('Content-Type', 'application/json');
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(path, { ...init, headers });
   const body = (await response.json().catch(() => ({}))) as { error?: string } & T;
   if (!response.ok) {
     throw new ApiError(response.status, body.error ?? 'REQUEST_FAILED');
@@ -40,10 +271,77 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
   return body;
 }
 
-export function login(identifier: string, password: string, branchId?: string): Promise<LoginResponse> {
-  return request<LoginResponse>('/api/v1/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ identifier, password, ...(branchId ? { branchId } : {}) }),
-  });
+function post<T>(path: string, token: string | null, payload: unknown): Promise<T> {
+  return request<T>(
+    path,
+    { method: 'POST', body: JSON.stringify(payload) },
+    token ?? undefined,
+  );
 }
+
+function patch<T>(path: string, token: string, payload: unknown): Promise<T> {
+  return request<T>(path, { method: 'PATCH', body: JSON.stringify(payload) }, token);
+}
+
+export const api = {
+  login(identifier: string, password: string, branchId?: string): Promise<LoginResponse> {
+    return post<LoginResponse>('/api/v1/auth/login', null, {
+      identifier,
+      password,
+      ...(branchId ? { branchId } : {}),
+    });
+  },
+  me(token: string): Promise<MeResponse> {
+    return request<MeResponse>('/api/v1/auth/me', { method: 'GET' }, token);
+  },
+  listBranches(token: string): Promise<{ branches: Branch[] }> {
+    return request('/api/v1/branches', { method: 'GET' }, token);
+  },
+  listCustomers(token: string, search?: string): Promise<{ customers: Customer[] }> {
+    const query = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
+    return request(`/api/v1/customers${query}`, { method: 'GET' }, token);
+  },
+  createCustomer(token: string, input: CustomerInput): Promise<{ customer: Customer; created: boolean }> {
+    return post('/api/v1/customers', token, input);
+  },
+  updateCustomer(token: string, id: string, input: Partial<CustomerInput>): Promise<{ customer: Customer }> {
+    return patch(`/api/v1/customers/${encodeURIComponent(id)}`, token, input);
+  },
+  listTariffs(token: string): Promise<{ tariffs: Tariff[] }> {
+    return request('/api/v1/tariffs', { method: 'GET' }, token);
+  },
+  quoteShipment(
+    token: string,
+    input: { tariffId: string; weightLb: string; customerId?: string | null; isSpecialArticle?: boolean },
+  ): Promise<{ quote: ShipmentQuote }> {
+    return post('/api/v1/shipments/quote', token, input);
+  },
+  createShipment(token: string, input: CreateShipmentInput): Promise<{ shipment: Shipment; replayed: boolean }> {
+    return post('/api/v1/shipments', token, input);
+  },
+  listShipments(
+    token: string,
+    query: ShipmentListQuery = {},
+  ): Promise<{ shipments: Shipment[]; pagination: Pagination }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== '') params.set(key, String(value));
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/shipments${suffix}`, { method: 'GET' }, token);
+  },
+  getShipment(token: string, id: string): Promise<{ shipment: Shipment }> {
+    return request(`/api/v1/shipments/${encodeURIComponent(id)}`, { method: 'GET' }, token);
+  },
+  cancelShipment(token: string, id: string, reason: string): Promise<{ shipment: Shipment }> {
+    return post(`/api/v1/shipments/${encodeURIComponent(id)}/cancel`, token, { reason });
+  },
+  importCargotrackCsv(
+    token: string,
+    input: { csv: string; branchId?: string; dryRun?: boolean },
+  ): Promise<ImportResult> {
+    return post('/api/v1/shipments/import-cargotrack', token, input);
+  },
+};
+
+export const login = api.login;

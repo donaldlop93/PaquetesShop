@@ -14,6 +14,7 @@ import { createExchangeRateRouter } from './routes/exchangeRate.routes.js';
 import { createJournalRouter } from './routes/journal.routes.js';
 import { createPaymentRouter } from './routes/payment.routes.js';
 import { createShipmentRouter } from './routes/shipment.routes.js';
+import { createTariffRouter } from './routes/tariff.routes.js';
 import { createUserRouter } from './routes/user.routes.js';
 
 export interface AppOptions {
@@ -61,6 +62,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     app.use('/api/v1/exchange-rates', createExchangeRateRouter(locals));
     app.use('/api/v1/shipments', createCargotrackImportRouter(locals));
     app.use('/api/v1/shipments', createShipmentRouter(locals));
+    app.use('/api/v1/tariffs', createTariffRouter(locals));
     app.use('/api/v1/customers', createCustomerRouter(locals));
     app.use('/api/v1/cash-sessions', createCashSessionRouter(locals));
     app.use('/api/v1/payments', createPaymentRouter(locals));
