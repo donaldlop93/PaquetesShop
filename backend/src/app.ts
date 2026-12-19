@@ -5,6 +5,7 @@ import { errorHandler } from './http/errors.js';
 import { createGlobalLimiter } from './middleware/rateLimit.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createBranchRouter } from './routes/branch.routes.js';
+import { createExchangeRateRouter } from './routes/exchangeRate.routes.js';
 import { createJournalRouter } from './routes/journal.routes.js';
 import { createUserRouter } from './routes/user.routes.js';
 
@@ -44,6 +45,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     app.use('/api/v1/branches', createBranchRouter(locals));
     app.use('/api/v1/users', createUserRouter(locals));
     app.use('/api/v1/journal-entries', createJournalRouter(locals));
+    app.use('/api/v1/exchange-rates', createExchangeRateRouter(locals));
   }
 
   app.use((_req, res) => {
