@@ -27,6 +27,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(400).json({ error: 'INVALID_JSON' });
     return;
   }
+  if (typeof err === 'object' && err !== null && 'type' in err && err.type === 'entity.too.large') {
+    res.status(413).json({ error: 'PAYLOAD_TOO_LARGE' });
+    return;
+  }
   console.error('Unhandled request error');
   res.status(500).json({ error: 'INTERNAL_ERROR' });
 };

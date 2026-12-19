@@ -6,6 +6,7 @@ import { roundHalfUp, toDecimal } from '../utils/decimal.js';
 import { normalizeNicaraguaPhone } from '../utils/phone.js';
 import { writeAuditLog } from './audit.service.js';
 import { upsertCustomer } from './customer.service.js';
+import { calculatePricing, type PricingCurrency } from './pricing-core.js';
 import { createShipment } from './shipment.service.js';
 
 export interface ImportActor {
@@ -57,19 +58,20 @@ export interface ImportCargotrackResult {
 }
 
 const TERMINAL_NO_RECALC: ShipmentStatus[] = ['ENTREGADO', 'ANULADO'];
+type ImportDb = PrismaClient | Prisma.TransactionClient;
 
-function normalizeDecimalText(raw: string): string {
+function normalizeDecimalText(raw: string): string | null {
   const trimmed = raw.trim();
-  if (trimmed.includes('.') && trimmed.includes(',')) {
-    return trimmed.replace(/,/g, '');
-  }
+  if (!/^\d+([.,]\d+)?$/.test(trimmed)) return null;
   return trimmed.replace(',', '.');
 }
 
 function parseWeightLb(raw: string | undefined): string | null {
   if (!raw) return null;
+  const normalized = normalizeDecimalText(raw);
+  if (!normalized) return null;
   try {
-    const value = toDecimal(normalizeDecimalText(raw));
+    const value = toDecimal(normalized);
     if (!value.isFinite() || !value.isPositive() || value.gt(5000)) return null;
     const rounded = roundHalfUp(value, 4);
     if (!rounded.isPositive()) return null;
@@ -88,13 +90,14 @@ function parseModality(raw: string | undefined): ServiceModality | null {
   return null;
 }
 
-function parsePaymentMode(raw: string | undefined): PaymentMode {
+function parsePaymentMode(raw: string | undefined): PaymentMode | null {
   if (!raw) return 'FREIGHT_COLLECT';
   const normalized = raw.trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s-]+/g, '_');
-  if (['PREPAID', 'PREPAGADO'].includes(normalized)) return 'PREPAID';
+  if (['PREPAID', 'PREPAGADO', 'FREIGHT_PREPAID'].includes(normalized)) return 'PREPAID';
   if (['CREDIT', 'CREDITO'].includes(normalized)) return 'CREDIT';
   if (['COD', 'CONTRA_ENTREGA'].includes(normalized)) return 'COD';
-  return 'FREIGHT_COLLECT';
+  if (['FREIGHT_COLLECT', 'POR_COBRAR', 'AL_DESTINO'].includes(normalized)) return 'FREIGHT_COLLECT';
+  return null;
 }
 
 function deterministicUuid(seed: string): string {
@@ -132,6 +135,8 @@ interface ExistingShipment {
   specialFeeAmount: Prisma.Decimal;
   currency: string;
   exchangeRateUsed: Prisma.Decimal;
+  discountAmountNio: Prisma.Decimal;
+  discountAmountUsd: Prisma.Decimal;
   subtotalOriginal: Prisma.Decimal;
   taxOriginal: Prisma.Decimal;
   totalOriginal: Prisma.Decimal;
@@ -217,7 +222,7 @@ async function ensureBranch(prisma: PrismaClient, branchId: string) {
   return branch;
 }
 
-async function ensureWarehouseReceipt(prisma: PrismaClient, number: string) {
+async function ensureWarehouseReceipt(prisma: ImportDb, number: string) {
   return prisma.warehouseReceipt.upsert({
     where: { number },
     create: { number, pieces: 0, grossWeight: '0' },
@@ -225,7 +230,7 @@ async function ensureWarehouseReceipt(prisma: PrismaClient, number: string) {
   });
 }
 
-async function recomputeWarehouseReceipt(prisma: PrismaClient, receiptId: string) {
+async function recomputeWarehouseReceipt(prisma: ImportDb, receiptId: string) {
   const shipments = await prisma.shipment.findMany({
     where: { warehouseReceiptId: receiptId },
     select: { declaredWeightLb: true, verifiedWeightLb: true },
@@ -238,7 +243,7 @@ async function recomputeWarehouseReceipt(prisma: PrismaClient, receiptId: string
   });
 }
 
-async function ensureManifest(prisma: PrismaClient, awbNumber: string, modality: ServiceModality) {
+async function ensureManifest(prisma: ImportDb, awbNumber: string, modality: ServiceModality) {
   return prisma.manifest.upsert({
     where: { awbNumber },
     create: { awbNumber, modality, totalPieces: 0, totalWeight: '0' },
@@ -246,7 +251,7 @@ async function ensureManifest(prisma: PrismaClient, awbNumber: string, modality:
   });
 }
 
-async function recomputeManifest(prisma: PrismaClient, manifestId: string) {
+async function recomputeManifest(prisma: ImportDb, manifestId: string) {
   const shipments = await prisma.shipment.findMany({
     where: { manifestId },
     select: { declaredWeightLb: true, verifiedWeightLb: true },
@@ -262,26 +267,33 @@ async function recomputeManifest(prisma: PrismaClient, manifestId: string) {
 function recalculateTotals(shipment: ExistingShipment, weightLb: string) {
   const rate = shipment.tariffRateSnapshot ?? shipment.tariff?.ratePerLb;
   if (!rate) throw new HttpError(422, 'TARIFF_RATE_SNAPSHOT_MISSING');
-  const freight = roundHalfUp(toDecimal(weightLb).mul(rate), 2);
-  const discount = roundHalfUp(freight.mul(shipment.discountPercent).div(100), 2);
-  const subtotal = freight.minus(discount).plus(shipment.specialFeeAmount);
-  const tax = shipment.isTaxableSnapshot ? roundHalfUp(subtotal.mul(0.15), 2) : toDecimal(0);
-  const totalOriginal = subtotal.plus(tax);
-  const totalBaseNio =
-    shipment.currency === 'NIO' ? totalOriginal : roundHalfUp(totalOriginal.mul(shipment.exchangeRateUsed), 2);
+  const pricing = calculatePricing({
+    weightLb,
+    ratePerLb: rate.toString(),
+    currency: shipment.currency as PricingCurrency,
+    taxRate: '0.15',
+    isTaxable: shipment.isTaxableSnapshot,
+    isSpecialArticle: shipment.specialFeeAmount.gt(0),
+    specialArticleFee: shipment.specialFeeAmount.toString(),
+    discountPercent: shipment.discountPercent.toString(),
+    exchangeRate: shipment.exchangeRateUsed.toString(),
+  });
+  const totalBaseNio = toDecimal(pricing.totalNio);
   const paid = toDecimal(shipment.paidBaseNio);
   return {
-    subtotalOriginal: subtotal.toFixed(2),
-    taxOriginal: tax.toFixed(2),
-    totalOriginal: totalOriginal.toFixed(2),
-    totalBaseNio: totalBaseNio.toFixed(2),
+    discountAmountNio: pricing.discountAmountNio,
+    discountAmountUsd: pricing.discountAmountUsd,
+    subtotalOriginal: pricing.subtotalOriginal,
+    taxOriginal: pricing.taxOriginal,
+    totalOriginal: pricing.totalOriginal,
+    totalBaseNio: pricing.totalNio,
     saldoFavorNio: paid.gt(totalBaseNio) ? paid.minus(totalBaseNio).toFixed(2) : '0.00',
     saldoPendienteNio: totalBaseNio.gt(paid) ? totalBaseNio.minus(paid).toFixed(2) : '0.00',
   };
 }
 
 async function attachReconciliation(
-  prisma: PrismaClient,
+  prisma: ImportDb,
   shipment: ExistingShipment,
   wrNumber: string | null,
   awbNumber: string | null,
@@ -310,7 +322,7 @@ async function attachReconciliation(
 
   const reconciliationStatus = warehouseReceiptId && manifestId
     ? shipment.reconciliationStatus === 'PENDING_VALIDATION' || changed
-      ? 'RESOLVED'
+      ? 'MATCHED'
       : shipment.reconciliationStatus
     : shipment.reconciliationStatus === 'PENDING_VALIDATION'
       ? 'PENDING_VALIDATION'
@@ -357,6 +369,27 @@ async function processExisting(
   actor: ImportActor,
   dryRun: boolean,
 ): Promise<ImportRowResult> {
+  if (dryRun) {
+    return processExistingLocked(prisma, shipment, values, weightLb, wrNumber, awbNumber, actor, true);
+  }
+  return prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Shipment" WHERE id = ${shipment.id} FOR UPDATE`;
+    if (!locked.length) return { rowNumber: 0, status: 'ERROR', messages: ['Guía no encontrada'], changed: false };
+    const fresh = await tx.shipment.findUniqueOrThrow({ where: { id: shipment.id }, include: existingInclude });
+    return processExistingLocked(tx, fresh, values, weightLb, wrNumber, awbNumber, actor, false);
+  });
+}
+
+async function processExistingLocked(
+  prisma: ImportDb,
+  shipment: ExistingShipment,
+  values: Partial<Record<ManifestField, string>>,
+  weightLb: string,
+  wrNumber: string | null,
+  awbNumber: string | null,
+  actor: ImportActor,
+  dryRun: boolean,
+): Promise<ImportRowResult> {
   const result: ImportRowResult = {
     rowNumber: 0,
     status: 'CONCILIAR_INGRESO',
@@ -366,8 +399,8 @@ async function processExisting(
     awbNumber: awbNumber ?? shipment.manifest?.awbNumber ?? undefined,
     messages: [],
   };
-  if (!actor.branchIds.includes(shipment.branchId)) {
-    return { rowNumber: 0, status: 'ERROR', trackingCode: shipment.trackingCode, shipmentId: shipment.id, messages: ['La guía pertenece a otra sucursal'], changed: false };
+  if (!actor.branchIds.includes(shipment.branchId) && actor.role !== 'ADMIN') {
+    return { rowNumber: 0, status: 'ERROR', messages: ['La guía pertenece a otra sucursal'], changed: false };
   }
   if (wrNumber && shipment.warehouseReceipt && shipment.warehouseReceipt.number !== wrNumber) {
     return { rowNumber: 0, status: 'ERROR', trackingCode: shipment.trackingCode, shipmentId: shipment.id, messages: [`WR ${wrNumber} no coincide con ${shipment.warehouseReceipt.number}`], changed: false };
@@ -433,6 +466,8 @@ async function processExisting(
         weightDifferenceLb: toDecimal(weightLb).minus(shipment.declaredWeightLb).toFixed(4),
         weightVerifiedAt: new Date(),
         weightVerifiedById: actor.userId,
+        discountAmountNio: totals.discountAmountNio,
+        discountAmountUsd: totals.discountAmountUsd,
         subtotalOriginal: totals.subtotalOriginal,
         taxOriginal: totals.taxOriginal,
         totalOriginal: totals.totalOriginal,
@@ -508,6 +543,7 @@ async function processNew(
     return { rowNumber: 0, status: 'ERROR', messages: ['Descripción inválida'], changed: false };
   }
   const paymentMode = parsePaymentMode(values.paymentMode);
+  if (!paymentMode) return { rowNumber: 0, status: 'ERROR', messages: ['Modo de pago inválido; use PREPAID, CREDIT, COD o FREIGHT_COLLECT'], changed: false };
   const carrierTracking = values.carrierTracking?.trim() || values.packageNumber?.trim() || values.labelNumber?.trim() || null;
   const result: ImportRowResult = {
     rowNumber: 0,
@@ -597,7 +633,12 @@ export async function importCargotrackCsv(
     const awbNumber = normalizeIdentifier(values.awbNumber);
     const weightLb = parseWeightLb(values.weightLb);
     const base = (result: Omit<ImportRowResult, 'rowNumber'>): ImportRowResult => ({ ...result, rowNumber: rawRow.rowNumber });
+    const identifierRe = /^[A-Z0-9-]{3,40}$/;
 
+    if ((wrNumber && !identifierRe.test(wrNumber)) || (awbNumber && !identifierRe.test(awbNumber))) {
+      rows.push(base({ status: 'ERROR', messages: ['WR o AWB con formato inválido'], changed: false }));
+      continue;
+    }
     if (rawRow.rawCellCount !== parsed.columnCount) {
       rows.push(base({ status: 'ERROR', messages: ['La fila tiene una cantidad de columnas distinta al encabezado'], changed: false }));
       continue;
@@ -621,7 +662,7 @@ export async function importCargotrackCsv(
       if (error instanceof HttpError) {
         rows.push(base({ status: 'ERROR', messages: [`Error ${error.status}: ${error.code}`], changed: false }));
       } else if (error instanceof Error) {
-        rows.push(base({ status: 'ERROR', messages: [error.message], changed: false }));
+        rows.push(base({ status: 'ERROR', messages: ['Error al procesar la fila'], changed: false }));
       } else {
         rows.push(base({ status: 'ERROR', messages: ['Error inesperado al procesar la fila'], changed: false }));
       }

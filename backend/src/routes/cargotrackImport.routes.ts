@@ -8,7 +8,7 @@ import { importCargotrackCsv } from '../services/cargotrack-import.service.js';
 
 const importSchema = z
   .object({
-    csv: z.string().min(1).max(5_000_000),
+    csv: z.string().min(1).max(900_000),
     branchId: z.string().trim().min(1).max(64).optional(),
     dryRun: z.boolean().optional(),
   })
@@ -16,10 +16,10 @@ const importSchema = z
 
 export function createCargotrackImportRouter(deps: AppLocals): Router {
   const router = Router();
-  router.use(requireAuth(deps.prisma, deps.jwtSecret ?? ''));
 
   router.post(
     '/import-cargotrack',
+    requireAuth(deps.prisma, deps.jwtSecret ?? ''),
     requireRole('ADMIN', 'CAJERO', 'OPERADOR_BODEGA'),
     asyncHandler(async (req, res) => {
       if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');

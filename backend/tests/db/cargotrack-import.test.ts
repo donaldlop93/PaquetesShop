@@ -234,7 +234,7 @@ describe('POST /api/v1/shipments/import-cargotrack', () => {
     expect(reconciled.status).toBe(200);
     expect(reconciled.body.rows[0].status).toBe('CONCILIAR_INGRESO');
     const updated = await prisma.shipment.findUniqueOrThrow({ where: { id: first.id } });
-    expect(updated.reconciliationStatus).toBe('RESOLVED');
+    expect(updated.reconciliationStatus).toBe('MATCHED');
     expect(updated.warehouseReceiptId).toBeTruthy();
     expect(updated.manifestId).toBeTruthy();
 

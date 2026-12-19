@@ -141,8 +141,9 @@ function parseRecords(text: string, delimiter: ',' | ';'): string[][] {
       }
       continue;
     }
-    if (ch === '"' && current === '') {
+    if (ch === '"' && current.trim() === '') {
       inQuotes = true;
+      current = '';
     } else if (ch === delimiter) {
       cells.push(current.trim());
       current = '';
