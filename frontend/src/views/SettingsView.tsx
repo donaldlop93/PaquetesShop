@@ -6,6 +6,7 @@ import {
   type CreateBranchInput,
   type CreateUserInput,
   type ManagedUser,
+  type SystemSettings,
   type UpdateBranchInput,
   type UpdateUserInput,
 } from '../api';
@@ -32,7 +33,7 @@ const ROLE_OPTIONS = ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR', 'REPARTI
 const USERNAME_PATTERN = /^[a-zA-Z0-9._-]{3,40}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type SettingsTab = 'branches' | 'users';
+type SettingsTab = 'branches' | 'users' | 'rules';
 
 interface SettingsViewProps {
   token: string;
@@ -62,6 +63,8 @@ export function SettingsView({
   const [resetTarget, setResetTarget] = useState<ManagedUser | null>(null);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
+  const [settings, setSettings] = useState<SystemSettings | null>(null);
+  const [savingSettings, setSavingSettings] = useState(false);
 
   const handleError = useCallback(
     (err: unknown, fallback: string) => {
@@ -92,12 +95,21 @@ export function SettingsView({
     }
   }, [token, handleError]);
 
+  const loadSettings = useCallback(async () => {
+    try {
+      const result = await api.getSettings(token);
+      setSettings(result.settings);
+    } catch (err) {
+      handleError(err, 'No se pudieron cargar las reglas del sistema.');
+    }
+  }, [token, handleError]);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
-    await Promise.all([loadBranches(), loadUsers()]);
+    await Promise.all([loadBranches(), loadUsers(), loadSettings()]);
     setLoading(false);
-  }, [loadBranches, loadUsers]);
+  }, [loadBranches, loadUsers, loadSettings]);
 
   useEffect(() => {
     void loadAll();
@@ -134,6 +146,20 @@ export function SettingsView({
     void loadBranches();
     void loadUsers();
     void onBranchesChanged();
+  }
+
+  async function saveSettings(patch: { autoLockerEnabled?: boolean; cargotrackSyncEnabled?: boolean }) {
+    setSavingSettings(true);
+    setError(null);
+    try {
+      const result = await api.updateSettings(token, patch);
+      setSettings(result.settings);
+      showNotice('Reglas del sistema actualizadas.');
+    } catch (err) {
+      handleError(err, 'No se pudieron guardar las reglas del sistema.');
+    } finally {
+      setSavingSettings(false);
+    }
   }
 
   function handleUserSaved(user: ManagedUser, created: boolean) {
@@ -203,10 +229,58 @@ export function SettingsView({
           <Icon name="users" size={17} />
           Usuarios ({users.length})
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'rules'}
+          className={`tab-button ${tab === 'rules' ? 'active' : ''}`}
+          onClick={() => setTab('rules')}
+        >
+          <Icon name="settings" size={17} />
+          Reglas
+        </button>
       </div>
 
       {loading ? (
         <div className="loading-block">Cargando configuración…</div>
+      ) : tab === 'rules' ? (
+        <section className="panel">
+          <div className="toolbar">
+            <div>
+              <h2>Reglas del sistema</h2>
+              <p className="muted">Cambios auditados. Solo administradores.</p>
+            </div>
+          </div>
+          <div className="form-stack">
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={settings?.autoLockerEnabled ?? false}
+                disabled={savingSettings || !settings}
+                onChange={(event) => void saveSettings({ autoLockerEnabled: event.target.checked })}
+              />
+              <span>
+                <strong>Auto-locker CargoTrack</strong>
+                <small className="cell-sub">Permite crear casilleros automáticamente desde CargoTrack. Debe permanecer desactivado al lanzamiento si no está validado.</small>
+              </span>
+            </label>
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={settings?.cargotrackSyncEnabled ?? true}
+                disabled={savingSettings || !settings}
+                onChange={(event) => void saveSettings({ cargotrackSyncEnabled: event.target.checked })}
+              />
+              <span>
+                <strong>Sincronización CargoTrack</strong>
+                <small className="cell-sub">Activa la consulta de eventos y estados desde CargoTrack.</small>
+              </span>
+            </label>
+            {settings?.updatedAt && (
+              <p className="muted">Última actualización: {formatDateTime(settings.updatedAt)}</p>
+            )}
+          </div>
+        </section>
       ) : tab === 'branches' ? (
         <section className="panel">
           <div className="toolbar">

@@ -37,6 +37,13 @@ export interface UpdateBranchInput {
   active?: boolean;
 }
 
+export interface SystemSettings {
+  autoLockerEnabled: boolean;
+  cargotrackSyncEnabled: boolean;
+  updatedById: string | null;
+  updatedAt: string;
+}
+
 export interface ManagedUserBranch {
   id: string;
   code: string;
@@ -976,6 +983,12 @@ export const api = {
   },
   listBranches(token: string): Promise<{ branches: BranchDetail[] }> {
     return request('/api/v1/branches', { method: 'GET' }, token);
+  },
+  getSettings(token: string): Promise<{ settings: SystemSettings }> {
+    return request('/api/v1/admin/settings', { method: 'GET' }, token);
+  },
+  updateSettings(token: string, input: { autoLockerEnabled?: boolean; cargotrackSyncEnabled?: boolean }): Promise<{ settings: SystemSettings }> {
+    return patch('/api/v1/admin/settings', token, input);
   },
   createBranch(token: string, input: CreateBranchInput): Promise<{ branch: BranchDetail }> {
     return post('/api/v1/branches', token, input);
