@@ -84,6 +84,8 @@ const leaveListSchema = z
 const leaveApproveSchema = z.object({ decision: z.enum(['APPROVED', 'REJECTED']) }).strict();
 
 const personalText = z.string().trim().max(120).nullish();
+const genderField = z.enum(['M', 'F']).nullish();
+const maritalStatusField = z.enum(['SOLTERO', 'CASADO', 'UNION_DE_HECHO', 'DIVORCIADO', 'VIUDO']).nullish();
 const personalLongText = z.string().trim().max(300).nullish();
 const personalPhone = z.string().trim().max(30).nullish();
 const dependentsField = z.number().int().min(0).max(30).nullish();
@@ -95,8 +97,8 @@ const employeeCreateSchema = z
     nationalId: z.string().trim().min(3).max(40),
     inssNumber: z.string().trim().max(40).nullish(),
     birthDate: dateField.nullable().optional(),
-    gender: personalText,
-    maritalStatus: personalText,
+    gender: genderField,
+    maritalStatus: maritalStatusField,
     nationality: personalText,
     address: personalLongText,
     mobilePhone: personalPhone,
@@ -119,8 +121,8 @@ const employeeUpdateSchema = z
     nationalId: z.string().trim().min(3).max(40).optional(),
     inssNumber: z.string().trim().max(40).nullish(),
     birthDate: dateField.nullable().optional(),
-    gender: personalText,
-    maritalStatus: personalText,
+    gender: genderField,
+    maritalStatus: maritalStatusField,
     nationality: personalText,
     address: personalLongText,
     mobilePhone: personalPhone,

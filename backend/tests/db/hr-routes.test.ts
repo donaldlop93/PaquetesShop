@@ -344,8 +344,100 @@ describe('HR attendance, leave and benefits routes', () => {
     expect(invalidBirth.status).toBe(422);
     expect(invalidBirth.body.error).toBe('INVALID_BIRTH_DATE');
 
+    const audit = await prisma.auditLog.findFirst({
+      where: { action: 'EMPLOYEE_UPDATED', entityId: createdEmployee.body.employee.id },
+      orderBy: { createdAt: 'desc' },
+    });
+    const metadata = audit?.metadata as { before?: Record<string, unknown>; after?: Record<string, unknown> } | null;
+    expect(metadata?.before?.baseSalaryNio).toBe('18000.00');
+    expect(metadata?.after?.baseSalaryNio).toBe('19500.00');
+    expect(metadata?.after?.mobilePhone).toBe('50588881234');
+
+    const cleared = await request(app)
+      .patch(`/api/v1/hr/employees/${createdEmployee.body.employee.id}`)
+      .set('Authorization', adminAuth)
+      .send({ address: null, dependentsCount: null, emergencyContactName: null, emergencyContactPhone: null, emergencyContactRelationship: null });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.employee).toMatchObject({
+      address: null,
+      dependentsCount: null,
+      emergencyContactName: null,
+      emergencyContactPhone: null,
+      emergencyContactRelationship: null,
+    });
+
     const list = await request(app).get(`/api/v1/hr/employees?branchId=${branch.id}`).set('Authorization', contadorAuth);
     expect(list.status).toBe(200);
     expect(list.body.employees.some((item: { id: string }) => item.id === createdEmployee.body.employee.id)).toBe(true);
+  });
+
+  it('validates personal detail enums, phones, emergency relationship and dependents bounds on create', async () => {
+    const branch = await makeBranch();
+    const admin = await makeUser('ADMIN', [branch.id], false);
+    const target = await makeUser('CAJERO', [branch.id], false);
+    const adminAuth = tokenFor(admin.user, branch.id);
+    const base = {
+      userId: target.user.id,
+      branchId: branch.id,
+      nationalId: `NID-${suffix()}`,
+      hireDate: '2026-01-15',
+      baseSalaryNio: '18000.00',
+    };
+    const invalidPhone = await request(app)
+      .post('/api/v1/hr/employees')
+      .set('Authorization', adminAuth)
+      .send({ ...base, mobilePhone: '1234' });
+    expect(invalidPhone.status).toBe(422);
+    expect(invalidPhone.body.error).toBe('INVALID_PHONE');
+
+    const invalidGender = await request(app)
+      .post('/api/v1/hr/employees')
+      .set('Authorization', adminAuth)
+      .send({ ...base, gender: 'X' });
+    expect(invalidGender.status).toBe(400);
+
+    const invalidDependents = await request(app)
+      .post('/api/v1/hr/employees')
+      .set('Authorization', adminAuth)
+      .send({ ...base, dependentsCount: 31 });
+    expect(invalidDependents.status).toBe(400);
+
+    const relationshipOnly = await request(app)
+      .post('/api/v1/hr/employees')
+      .set('Authorization', adminAuth)
+      .send({ ...base, emergencyContactRelationship: 'Madre' });
+    expect(relationshipOnly.status).toBe(422);
+    expect(relationshipOnly.body.error).toBe('EMERGENCY_CONTACT_INCOMPLETE');
+
+    const createdEmployee = await request(app)
+      .post('/api/v1/hr/employees')
+      .set('Authorization', adminAuth)
+      .send({
+        ...base,
+        birthDate: '1992-03-10',
+        gender: 'F',
+        maritalStatus: 'UNION_DE_HECHO',
+        address: 'Colonia El Llano, Jinotega',
+        mobilePhone: '77778888',
+        jobTitle: 'Atención al cliente',
+        emergencyContactName: 'Luis Pérez',
+        emergencyContactRelationship: 'Hermano',
+        emergencyContactPhone: '76665555',
+        dependentsCount: 1,
+      });
+    expect(createdEmployee.status).toBe(201);
+    created.employeeIds.push(createdEmployee.body.employee.id);
+    expect(createdEmployee.body.employee).toMatchObject({
+      birthDate: '1992-03-10',
+      gender: 'F',
+      maritalStatus: 'UNION_DE_HECHO',
+      address: 'Colonia El Llano, Jinotega',
+      mobilePhone: '50577778888',
+      jobTitle: 'Atención al cliente',
+      emergencyContactName: 'Luis Pérez',
+      emergencyContactRelationship: 'Hermano',
+      emergencyContactPhone: '50576665555',
+      dependentsCount: 1,
+    });
   });
 });

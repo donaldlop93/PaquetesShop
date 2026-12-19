@@ -132,7 +132,8 @@ function validatePersonalDetails(input: EmployeePersonalDetailsInput, hireDate: 
   }
   const emergencyName = optionalText(input.emergencyContactName);
   const emergencyPhone = optionalPhone(input.emergencyContactPhone);
-  if ((emergencyName && !emergencyPhone) || (!emergencyName && emergencyPhone)) {
+  const emergencyRelationship = optionalText(input.emergencyContactRelationship);
+  if ((emergencyName || emergencyPhone || emergencyRelationship) && (!emergencyName || !emergencyPhone)) {
     throw new HttpError(422, 'EMERGENCY_CONTACT_INCOMPLETE');
   }
   return {
@@ -145,7 +146,7 @@ function validatePersonalDetails(input: EmployeePersonalDetailsInput, hireDate: 
     homePhone: optionalPhone(input.homePhone),
     jobTitle: optionalText(input.jobTitle),
     emergencyContactName: emergencyName,
-    emergencyContactRelationship: optionalText(input.emergencyContactRelationship),
+    emergencyContactRelationship: emergencyRelationship,
     emergencyContactPhone: emergencyPhone,
     dependentsCount: input.dependentsCount ?? null,
   };
