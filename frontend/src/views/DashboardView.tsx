@@ -34,6 +34,7 @@ export function DashboardView({
   const [error, setError] = useState<string | null>(null);
 
   const branch = branches.find((item) => item.id === branchId);
+  const canOperateCash = user.role === 'ADMIN' || user.role === 'CAJERO';
 
   useEffect(() => {
     let active = true;
@@ -234,26 +235,30 @@ export function DashboardView({
               </span>
               <Icon name="chevronRight" size={16} />
             </button>
-            <button type="button" className="quick-action" onClick={() => onNavigate('cash')}>
-              <span className="stat-icon tone-teal">
-                <Icon name="cash" size={20} />
-              </span>
-              <span>
-                <strong>Caja</strong>
-                <small>Abrir turno, arqueo ciego y cierre de gaveta NIO/USD.</small>
-              </span>
-              <Icon name="chevronRight" size={16} />
-            </button>
-            <button type="button" className="quick-action" onClick={() => onNavigate('payments')}>
-              <span className="stat-icon tone-blue">
-                <Icon name="receipt" size={20} />
-              </span>
-              <span>
-                <strong>Pagos</strong>
-                <small>Cobros mixtos, crédito CxC, cuentas por cobrar e historial.</small>
-              </span>
-              <Icon name="chevronRight" size={16} />
-            </button>
+            {canOperateCash && (
+              <button type="button" className="quick-action" onClick={() => onNavigate('cash')}>
+                <span className="stat-icon tone-teal">
+                  <Icon name="cash" size={20} />
+                </span>
+                <span>
+                  <strong>Caja</strong>
+                  <small>Abrir turno, arqueo ciego y cierre de gaveta NIO/USD.</small>
+                </span>
+                <Icon name="chevronRight" size={16} />
+              </button>
+            )}
+            {canOperateCash && (
+              <button type="button" className="quick-action" onClick={() => onNavigate('payments')}>
+                <span className="stat-icon tone-blue">
+                  <Icon name="receipt" size={20} />
+                </span>
+                <span>
+                  <strong>Pagos</strong>
+                  <small>Cobros mixtos, crédito CxC, cuentas por cobrar e historial.</small>
+                </span>
+                <Icon name="chevronRight" size={16} />
+              </button>
+            )}
           </div>
           <div className="next-modules">
             <p className="eyebrow">Próximos módulos</p>

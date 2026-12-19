@@ -243,6 +243,41 @@ describe('payment history and customer ledger read endpoints', () => {
     expect(overdue.body.entries[0].isOverdue).toBe(true);
   });
 
+  it('lists only open-balance pending shipments for a customer beyond the general list page', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', branch.id);
+    const auth = tokenFor(cashier, branch.id);
+    const customer = await makeCustomer({ creditEnabled: true, creditLimitNio: '5000.00' });
+    const open = await createShipment(auth, branch.id, customer.id);
+    const paid = await createShipment(auth, branch.id, customer.id);
+
+    const pay = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        branchId: branch.id,
+        customerId: customer.id,
+        allocations: [{ shipmentId: paid.id, amountBaseNio: paid.totalBaseNio }],
+        tenders: [
+          {
+            method: 'TRANSFER_NIO',
+            currency: 'NIO',
+            amountOrig: paid.totalBaseNio,
+            referenceCode: 'REF-PENDING-001',
+          },
+        ],
+      });
+    expect(pay.status).toBe(201);
+    created.paymentIds.push(pay.body.payment.id);
+
+    const pending = await request(app)
+      .get(`/api/v1/shipments/pending?branchId=${branch.id}&customerId=${customer.id}`)
+      .set('Authorization', auth);
+    expect(pending.status).toBe(200);
+    expect(pending.body.shipments.map((item: { id: string }) => item.id)).toEqual([open.id]);
+  });
+
   it('enforces branch scope and returns empty ledger for customer without debt', async () => {
     const branch = await mainBranch();
     const otherBranch = await makeBranch();

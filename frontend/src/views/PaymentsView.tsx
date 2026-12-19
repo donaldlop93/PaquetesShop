@@ -287,6 +287,7 @@ function NewPaymentTab({
   const [receiptCustomerName, setReceiptCustomerName] = useState<string | undefined>(undefined);
   const [receiptShipmentLabels, setReceiptShipmentLabels] = useState<Record<string, string>>({});
   const pendingRequestId = useRef(0);
+  const sessionRequestId = useRef(0);
   const lastPayloadSignature = useRef<string | null>(null);
   const idempotencyKey = useRef<string>(newIdempotencyKey());
 
@@ -295,17 +296,21 @@ function NewPaymentTab({
   }, [initialCustomer]);
 
   const loadSession = useCallback(async () => {
+    const requestId = ++sessionRequestId.current;
     setLoadingSession(true);
     setSessionError(null);
+    setSession(null);
     try {
       const response = await api.getCurrentCashSession(token, branchId);
+      if (requestId !== sessionRequestId.current) return;
       setSession(response.session);
     } catch (err) {
       if (handleAuthError(err, onUnauthorized)) return;
+      if (requestId !== sessionRequestId.current) return;
       setSession(null);
       setSessionError(describeError(err, ERROR_MESSAGES, 'No se pudo consultar la caja abierta.'));
     } finally {
-      setLoadingSession(false);
+      if (requestId === sessionRequestId.current) setLoadingSession(false);
     }
   }, [token, branchId, onUnauthorized]);
 
@@ -319,6 +324,7 @@ function NewPaymentTab({
     setCreditExceptionReason('');
     setError(null);
     if (!customer) {
+      pendingRequestId.current += 1;
       setPending([]);
       setPendingError(null);
       setLoadingPending(false);
@@ -328,15 +334,10 @@ function NewPaymentTab({
     setLoadingPending(true);
     setPendingError(null);
     api
-      .listShipments(token, { branchId, customerId: customer.id, page: 1, limit: 100 })
+      .listPendingShipments(token, branchId, customer.id)
       .then((response) => {
         if (current !== pendingRequestId.current) return;
-        const open = response.shipments.filter(
-          (shipment) =>
-            !['ANULADO', 'ABANDONADO'].includes(shipment.status) &&
-            Number(shipment.totalBaseNio) - Number(shipment.paidBaseNio) > 0.004,
-        );
-        setPending(open);
+        setPending(response.shipments);
       })
       .catch((err: unknown) => {
         if (current !== pendingRequestId.current) return;
@@ -404,6 +405,7 @@ function NewPaymentTab({
   }
 
   function resetForNewPayment() {
+    pendingRequestId.current += 1;
     setCustomer(null);
     setReceipt(null);
     setReceiptCustomerName(undefined);
@@ -441,7 +443,7 @@ function NewPaymentTab({
         setError(`El monto aplicado a ${shipment.trackingCode} supera su saldo pendiente.`);
         return;
       }
-      builtAllocations.push({ shipmentId: shipment.id, amountBaseNio: amount });
+      builtAllocations.push({ shipmentId: shipment.id, amountBaseNio: Number(amount).toFixed(2) });
     }
     if (tenders.length === 0 && !useCredit) {
       setError('Agrega al menos una forma de pago o marca el saldo a crédito.');
@@ -470,13 +472,14 @@ function NewPaymentTab({
     const builtTenders: CreatePaymentInput['tenders'] = tenders.map((tender) => ({
       method: tender.method,
       currency: tender.currency,
-      amountOrig: tender.amountOrig.trim(),
+      amountOrig: Number(tender.amountOrig.trim()).toFixed(2),
       referenceCode: tender.referenceCode.trim() ? tender.referenceCode.trim() : null,
     }));
     const reason = creditExceptionReason.trim();
+    const cashTendersPresent = tenders.some((tender) => methodRequiresCash(tender.method));
     const payloadBase: Omit<CreatePaymentInput, 'idempotencyKey'> = {
       branchId,
-      cashSessionId: session?.id ?? null,
+      ...(cashTendersPresent && session ? { cashSessionId: session.id } : {}),
       customerId: customer.id,
       allocations: builtAllocations,
       tenders: builtTenders,

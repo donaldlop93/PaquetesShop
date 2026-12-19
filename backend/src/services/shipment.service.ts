@@ -429,6 +429,31 @@ export async function listShipments(
   return { shipments, total };
 }
 
+export async function listPendingShipments(
+  prisma: PrismaClient,
+  input: { branchId: string; customerId: string },
+): Promise<ShipmentDetail[]> {
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT "id"
+    FROM "Shipment"
+    WHERE "branchId" = ${input.branchId}
+      AND "customerId" = ${input.customerId}
+      AND "status" NOT IN ('ANULADO', 'ABANDONADO')
+      AND "totalBaseNio" > "paidBaseNio"
+    ORDER BY "createdAt" ASC, "id" ASC
+    LIMIT 500
+  `;
+  if (rows.length === 0) return [];
+  const shipments = await prisma.shipment.findMany({
+    where: { id: { in: rows.map((row) => row.id) } },
+    include: shipmentInclude,
+  });
+  const byId = new Map(shipments.map((shipment) => [shipment.id, shipment]));
+  return rows
+    .map((row) => byId.get(row.id))
+    .filter((shipment): shipment is ShipmentDetail => shipment !== undefined);
+}
+
 export async function getShipment(prisma: PrismaClient, id: string): Promise<ShipmentDetail> {
   const shipment = await prisma.shipment.findUnique({ where: { id }, include: shipmentInclude });
   if (!shipment) throw new HttpError(404, 'SHIPMENT_NOT_FOUND');

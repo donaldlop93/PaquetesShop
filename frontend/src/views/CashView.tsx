@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError, type CashSession, type ClosedCashSession } from '../api';
 import { Icon } from '../components/Icon';
 import { describeError, formatDateTime, formatMoney } from '../lib/format';
@@ -46,38 +46,50 @@ export function CashView({ token, branchId, branchName, onUnauthorized }: CashVi
   const [openingUsd, setOpeningUsd] = useState('0.00');
   const [countedNio, setCountedNio] = useState('');
   const [countedUsd, setCountedUsd] = useState('');
+  const branchRef = useRef(branchId);
+  branchRef.current = branchId;
+  const loadRequestRef = useRef(0);
 
   const loadCurrent = useCallback(async () => {
+    const requestId = ++loadRequestRef.current;
     setLoading(true);
     setError(null);
+    setSession(null);
     try {
       const result = await api.getCurrentCashSession(token, branchId);
+      if (requestId !== loadRequestRef.current) return;
       setSession(result.session);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();
         return;
       }
+      if (requestId !== loadRequestRef.current) return;
       setError(describeError(err, ERROR_MESSAGES, 'No se pudo consultar la sesión de caja.'));
     } finally {
-      setLoading(false);
+      if (requestId === loadRequestRef.current) setLoading(false);
     }
   }, [token, branchId, onUnauthorized]);
 
   useEffect(() => {
-    let active = true;
+    loadRequestRef.current += 1;
+    const requestId = loadRequestRef.current;
     setClosed(null);
     setNotice(null);
     setSession(null);
     setLoading(true);
     setError(null);
+    setOpeningNio('0.00');
+    setOpeningUsd('0.00');
+    setCountedNio('');
+    setCountedUsd('');
     api
       .getCurrentCashSession(token, branchId)
       .then((result) => {
-        if (active) setSession(result.session);
+        if (requestId === loadRequestRef.current) setSession(result.session);
       })
       .catch((err: unknown) => {
-        if (!active) return;
+        if (requestId !== loadRequestRef.current) return;
         if (err instanceof ApiError && err.status === 401) {
           onUnauthorized();
           return;
@@ -85,10 +97,10 @@ export function CashView({ token, branchId, branchName, onUnauthorized }: CashVi
         setError(describeError(err, ERROR_MESSAGES, 'No se pudo consultar la sesión de caja.'));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (requestId === loadRequestRef.current) setLoading(false);
       });
     return () => {
-      active = false;
+      loadRequestRef.current += 1;
     };
   }, [token, branchId, onUnauthorized]);
 
@@ -102,13 +114,16 @@ export function CashView({ token, branchId, branchName, onUnauthorized }: CashVi
       setError(ERROR_MESSAGES.VALIDATION_ERROR);
       return;
     }
+    const submittedBranchId = branchId;
     setBusy(true);
     try {
       const result = await api.openCashSession(token, {
-        branchId,
+        branchId: submittedBranchId,
         openingCashNio: nio,
         openingCashUsd: usd,
       });
+      if (branchRef.current !== submittedBranchId) return;
+      loadRequestRef.current += 1;
       setSession(result.session);
       setNotice('Sesión de caja abierta. El efectivo recibido se irá sumando a tu gaveta.');
     } catch (err) {
@@ -116,9 +131,10 @@ export function CashView({ token, branchId, branchName, onUnauthorized }: CashVi
         onUnauthorized();
         return;
       }
+      if (branchRef.current !== submittedBranchId) return;
       setError(describeError(err, ERROR_MESSAGES, 'No se pudo abrir la sesión de caja.'));
     } finally {
-      setBusy(false);
+      if (branchRef.current === submittedBranchId) setBusy(false);
     }
   }
 
@@ -133,12 +149,15 @@ export function CashView({ token, branchId, branchName, onUnauthorized }: CashVi
       setError('Ingresa el conteo real de NIO y USD con hasta 2 decimales.');
       return;
     }
+    const submittedBranchId = branchId;
     setBusy(true);
     try {
       const result = await api.closeCashSession(token, session.id, {
         countedCashNio: nio,
         countedCashUsd: usd,
       });
+      if (branchRef.current !== submittedBranchId) return;
+      loadRequestRef.current += 1;
       setClosed(result.session);
       setSession(null);
       setCountedNio('');
@@ -148,9 +167,10 @@ export function CashView({ token, branchId, branchName, onUnauthorized }: CashVi
         onUnauthorized();
         return;
       }
+      if (branchRef.current !== submittedBranchId) return;
       setError(describeError(err, ERROR_MESSAGES, 'No se pudo cerrar la sesión de caja.'));
     } finally {
-      setBusy(false);
+      if (branchRef.current === submittedBranchId) setBusy(false);
     }
   }
 

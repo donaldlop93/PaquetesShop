@@ -235,7 +235,7 @@ export function App() {
               onUnauthorized={handleUnauthorized}
             />
           )}
-          {view === 'cash' && (
+          {view === 'cash' && (session.user.role === 'ADMIN' || session.user.role === 'CAJERO') && (
             <CashView
               token={session.token}
               branchId={activeBranchId}
@@ -243,7 +243,7 @@ export function App() {
               onUnauthorized={handleUnauthorized}
             />
           )}
-          {view === 'payments' && (
+          {view === 'payments' && (session.user.role === 'ADMIN' || session.user.role === 'CAJERO') && (
             <PaymentsView
               token={session.token}
               role={session.user.role}
@@ -253,11 +253,9 @@ export function App() {
               onNavigateCash={() => navigate('cash')}
             />
           )}
-          {view !== 'dashboard' &&
-            view !== 'customers' &&
-            view !== 'shipments' &&
-            view !== 'cash' &&
-            view !== 'payments' && <ComingSoonView {...COMING_SOON[view]} />}
+          {(view === 'deliveries' || view === 'accounting' || view === 'settings') && (
+            <ComingSoonView {...COMING_SOON[view]} />
+          )}
         </main>
       </div>
     </div>

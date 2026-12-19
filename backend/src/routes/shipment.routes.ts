@@ -10,6 +10,7 @@ import {
   cancelShipment,
   createShipment,
   getShipment,
+  listPendingShipments,
   listShipments,
   serializeShipment,
 } from '../services/shipment.service.js';
@@ -89,6 +90,13 @@ const listShipmentsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
+
+const pendingShipmentsQuerySchema = z
+  .object({
+    branchId: z.string().trim().min(1).max(64),
+    customerId: z.string().trim().min(1).max(64),
+  })
+  .strict();
 
 const cancelShipmentSchema = z
   .object({
@@ -180,6 +188,21 @@ export function createShipmentRouter(deps: AppLocals): Router {
           pages: Math.ceil(result.total / query.limit),
         },
       });
+    }),
+  );
+
+  router.get(
+    '/pending',
+    requireRole('ADMIN', 'CAJERO'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const query = parseBody(pendingShipmentsQuerySchema, req.query);
+      assertBranchAccess(req.auth, query.branchId);
+      const shipments = await listPendingShipments(deps.prisma, {
+        branchId: query.branchId,
+        customerId: query.customerId,
+      });
+      res.status(200).json({ shipments: shipments.map(serializeShipment) });
     }),
   );
 

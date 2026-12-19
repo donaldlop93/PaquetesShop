@@ -472,6 +472,10 @@ export const api = {
     const suffix = params.toString() ? `?${params.toString()}` : '';
     return request(`/api/v1/shipments${suffix}`, { method: 'GET' }, token);
   },
+  listPendingShipments(token: string, branchId: string, customerId: string): Promise<{ shipments: Shipment[] }> {
+    const params = new URLSearchParams({ branchId, customerId });
+    return request(`/api/v1/shipments/pending?${params.toString()}`, { method: 'GET' }, token);
+  },
   getShipment(token: string, id: string): Promise<{ shipment: Shipment }> {
     return request(`/api/v1/shipments/${encodeURIComponent(id)}`, { method: 'GET' }, token);
   },
