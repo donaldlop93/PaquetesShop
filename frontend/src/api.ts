@@ -74,6 +74,89 @@ export interface UpdateUserInput {
   branchIds?: string[];
 }
 
+export interface UploadResult {
+  upload: { filename: string; url: string; size: number; mimeType: string };
+}
+
+export interface Expense {
+  id: string;
+  branchId: string;
+  cashSessionId: string | null;
+  expenseDate: string;
+  category: string;
+  expenseAcctCode: string;
+  paymentAcctCode: string;
+  description: string;
+  currency: 'NIO' | 'USD';
+  exchangeRate: string;
+  amountOriginal: string;
+  amountBaseNio: string;
+  receiptImageUrl: string | null;
+  journalEntryId: string | null;
+  createdById: string;
+  createdAt: string;
+}
+
+export interface CreateExpenseInput {
+  branchId: string;
+  cashSessionId?: string | null;
+  expenseDate: string;
+  category: string;
+  expenseAcctCode: string;
+  paymentAcctCode: string;
+  description: string;
+  currency: 'NIO' | 'USD';
+  amountOriginal: string;
+  receiptImageUrl?: string | null;
+}
+
+export interface ExpenseListQuery {
+  branchId?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface CashOverage {
+  id: string;
+  branchId: string;
+  cashSessionId: string;
+  cashSessionClosedAt: string | null;
+  currency: 'NIO' | 'USD';
+  amountNio: string;
+  amountUsd: string;
+  status: 'PENDING_REVIEW' | 'RECLASSIFIED' | 'RECOGNIZED_AS_INCOME';
+  journalEntryId: string | null;
+  resolutionJournalEntryId: string | null;
+  resolvedById: string | null;
+  resolvedByName: string | null;
+  resolvedAt: string | null;
+  resolutionReason: string | null;
+  createdAt: string;
+}
+
+export interface EmployeeReceivable {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  branchId: string;
+  sourceType: string;
+  cashSessionId: string | null;
+  deliveryRunId: string | null;
+  generalErrandId: string | null;
+  generalErrandCode: string | null;
+  amountNio: string;
+  status: 'OPEN' | 'SETTLED';
+  originJournalEntryId: string | null;
+  settlementJournalEntryId: string | null;
+  settlementCashSessionId: string | null;
+  settledMethod: string | null;
+  notes: string | null;
+  createdAt: string;
+  settledAt: string | null;
+}
+
 export interface AuthUser {
   id: string;
   username: string;
@@ -668,6 +751,57 @@ export const api = {
   },
   resetUserPassword(token: string, id: string, password: string): Promise<{ ok: boolean }> {
     return post(`/api/v1/users/${encodeURIComponent(id)}/reset-password`, token, { password });
+  },
+  uploadReceipt(token: string, file: Blob, mimeType: string): Promise<UploadResult> {
+    const headers = new Headers({ Authorization: `Bearer ${token}`, 'Content-Type': mimeType });
+    return fetch('/api/v1/uploads', { method: 'POST', headers, body: file }).then(async (response) => {
+      const body = (await response.json().catch(() => ({}))) as { error?: string } & UploadResult;
+      if (!response.ok) throw new ApiError(response.status, body.error ?? 'REQUEST_FAILED');
+      return body;
+    });
+  },
+  listExpenses(token: string, query: ExpenseListQuery = {}): Promise<{ expenses: Expense[]; pagination: Pagination }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== '') params.set(key, String(value));
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/expenses${suffix}`, { method: 'GET' }, token);
+  },
+  createExpense(token: string, input: CreateExpenseInput): Promise<{ expense: Expense; journalEntryId: string }> {
+    return post('/api/v1/expenses', token, input);
+  },
+  listCashOverages(
+    token: string,
+    query: { branchId?: string; status?: CashOverage['status'] } = {},
+  ): Promise<{ overages: CashOverage[] }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/cash-overages${suffix}`, { method: 'GET' }, token);
+  },
+  resolveCashOverage(
+    token: string,
+    id: string,
+    input: { resolution: 'RECLASSIFIED' | 'RECOGNIZED_AS_INCOME'; targetAccountCode?: string; reason: string },
+  ): Promise<{ overage: CashOverage }> {
+    return post(`/api/v1/cash-overages/${encodeURIComponent(id)}/resolve`, token, input);
+  },
+  listEmployeeReceivables(
+    token: string,
+    query: { branchId?: string; status?: 'OPEN' | 'SETTLED'; employeeId?: string } = {},
+  ): Promise<{ receivables: EmployeeReceivable[] }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/hr/employee-ar${suffix}`, { method: 'GET' }, token);
+  },
+  settleEmployeeReceivable(
+    token: string,
+    id: string,
+    input: { method: 'CASH_REPLENISHMENT' | 'BANK_TRANSFER'; cashSessionId?: string },
+  ): Promise<{ receivable: EmployeeReceivable }> {
+    return post(`/api/v1/hr/employee-ar/${encodeURIComponent(id)}/settle`, token, input);
   },
   listCustomers(token: string, search?: string): Promise<{ customers: Customer[]; total: number }> {
     const query = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';

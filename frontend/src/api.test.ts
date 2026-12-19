@@ -182,4 +182,48 @@ describe('api client', () => {
     expect(ledgerUrl).toBe('/api/v1/customers/c%201/ledger?branchId=b%201');
     expect(ledgerInit.method).toBe('GET');
   });
+
+  it('handles expenses, private receipt upload and cash close endpoints', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ upload: { filename: 'a.jpg', url: '/api/v1/uploads/a.jpg', size: 4, mimeType: 'image/jpeg' } }, 201))
+      .mockResolvedValueOnce(jsonResponse({ expenses: [], pagination: { page: 1, limit: 100, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(jsonResponse({ expense: { id: 'e1', amountBaseNio: '20.00' }, journalEntryId: 'j1' }, 201))
+      .mockResolvedValueOnce(jsonResponse({ overages: [] }))
+      .mockResolvedValueOnce(jsonResponse({ overage: { id: 'o1', status: 'RECLASSIFIED' } }))
+      .mockResolvedValueOnce(jsonResponse({ receivables: [] }))
+      .mockResolvedValueOnce(jsonResponse({ receivable: { id: 'r1', status: 'SETTLED' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const file = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: 'image/jpeg' });
+    await api.uploadReceipt('token-123', file, 'image/jpeg');
+    await api.listExpenses('token-123', { branchId: 'b1', limit: 100 });
+    await api.createExpense('token-123', {
+      branchId: 'b1',
+      cashSessionId: 'cs1',
+      expenseDate: '2026-12-19',
+      category: 'Combustible',
+      expenseAcctCode: '5201.05',
+      paymentAcctCode: '1101.01',
+      description: 'Gasolina moto',
+      currency: 'NIO',
+      amountOriginal: '20.00',
+    });
+    await api.listCashOverages('token-123', { branchId: 'b1', status: 'PENDING_REVIEW' });
+    await api.resolveCashOverage('token-123', 'o 1', { resolution: 'RECLASSIFIED', targetAccountCode: '1103.01', reason: 'Cobro no registrado' });
+    await api.listEmployeeReceivables('token-123', { branchId: 'b1', status: 'OPEN' });
+    await api.settleEmployeeReceivable('token-123', 'r 1', { method: 'CASH_REPLENISHMENT', cashSessionId: 'cs1' });
+
+    const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(calls[0][0]).toBe('/api/v1/uploads');
+    expect(calls[0][1].method).toBe('POST');
+    expect(new Headers(calls[0][1].headers).get('Content-Type')).toBe('image/jpeg');
+    expect(calls[1][0]).toBe('/api/v1/expenses?branchId=b1&limit=100');
+    expect(calls[2][0]).toBe('/api/v1/expenses');
+    expect(calls[3][0]).toBe('/api/v1/cash-overages?branchId=b1&status=PENDING_REVIEW');
+    expect(calls[4][0]).toBe('/api/v1/cash-overages/o%201/resolve');
+    expect(calls[5][0]).toBe('/api/v1/hr/employee-ar?branchId=b1&status=OPEN');
+    expect(calls[6][0]).toBe('/api/v1/hr/employee-ar/r%201/settle');
+    expect(JSON.parse(String(calls[6][1].body))).toEqual({ method: 'CASH_REPLENISHMENT', cashSessionId: 'cs1' });
+  });
 });

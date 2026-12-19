@@ -8,6 +8,8 @@ if (!env.JWT_SECRET) {
 const app = createApp({
   jwtSecret: env.JWT_SECRET,
   jwtExpiresIn: env.JWT_EXPIRES_IN,
+  uploadDir: env.UPLOAD_DIR,
+  overageIncomeHoldDays: env.OVERAGE_INCOME_HOLD_DAYS,
   cargotrack: {
     baseUrl: process.env.CARGOTRACK_BASE_URL ?? 'https://gc.cargotrack.net/appl2.0/auto/api.asp',
     apiKey: process.env.CARGOTRACK_API_KEY ?? '',

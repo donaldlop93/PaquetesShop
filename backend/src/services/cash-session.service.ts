@@ -136,6 +136,13 @@ async function computeExpectedCash(
     if (expense.paymentAcctCode === '1101.01' && expense.currency === 'NIO') nio = nio.minus(expense.amountOriginal);
     if (expense.paymentAcctCode === '1101.02' && expense.currency === 'USD') usd = usd.minus(expense.amountOriginal);
   }
+  const settledReceivables = await tx.employeeReceivable.findMany({
+    where: { settlementCashSessionId: session.id, status: 'SETTLED' },
+    select: { amountNio: true },
+  });
+  for (const receivable of settledReceivables) {
+    nio = nio.plus(receivable.amountNio);
+  }
   const routeRuns = await tx.deliveryRun.findMany({
     where: { settledCashSessionId: session.id, status: 'SETTLED' },
     select: { collectedCashNio: true, collectedCashUsd: true, courierFeeNio: true },

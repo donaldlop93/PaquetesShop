@@ -22,6 +22,8 @@ describe('auth configuration contract', () => {
       PORT: 3000,
       JWT_SECRET,
       JWT_EXPIRES_IN: '12h',
+      UPLOAD_DIR: '/app/uploads',
+      OVERAGE_INCOME_HOLD_DAYS: 30,
     });
   });
 

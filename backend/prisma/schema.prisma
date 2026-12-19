@@ -830,6 +830,7 @@ model CashRegisterSession {
   expenses         BusinessExpense[]
   cashOverages     CashOverage[]
   employeeReceivables EmployeeReceivable[]
+  settledEmployeeReceivables EmployeeReceivable[] @relation("SettlementCashSession")
   deliveryRuns     DeliveryRun[]     @relation("SettledDeliveryRuns")
 
   @@index([branchId, status])
@@ -851,6 +852,7 @@ model CashOverage {
   resolvedAt       DateTime?
   resolutionReason String?
   journalEntryId   String?
+  resolutionJournalEntryId String?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
@@ -1038,6 +1040,8 @@ model EmployeeReceivable {
   status                   EmployeeReceivableStatus     @default(OPEN)
   originJournalEntryId     String?
   settlementJournalEntryId String?
+  settlementCashSessionId  String?
+  settlementCashSession    CashRegisterSession? @relation("SettlementCashSession", fields: [settlementCashSessionId], references: [id])
   settledMethod            String?
   notes                    String?
   createdAt                DateTime                     @default(now())

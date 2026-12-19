@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { getPrisma } from './db/prisma.js';
@@ -7,6 +8,7 @@ import { createAccountRouter } from './routes/account.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import type { CargoTrackConfig } from './integrations/cargotrack-client.js';
 import { createBranchRouter } from './routes/branch.routes.js';
+import { createCashOverageRouter } from './routes/cashOverage.routes.js';
 import { createCashSessionRouter } from './routes/cashSession.routes.js';
 import { createCargoTrackSyncRouter } from './routes/cargotrackSync.routes.js';
 import { createCustomerRouter } from './routes/customer.routes.js';
@@ -14,12 +16,15 @@ import { createCargotrackImportRouter } from './routes/cargotrackImport.routes.j
 import { createDeliveryRunRouter } from './routes/deliveryRun.routes.js';
 import { createDeliveryStopRouter } from './routes/deliveryStop.routes.js';
 import { createDeliveryZoneRouter } from './routes/deliveryZone.routes.js';
+import { createEmployeeReceivableRouter } from './routes/employeeReceivable.routes.js';
 import { createErrandRouter } from './routes/errand.routes.js';
+import { createExpenseRouter } from './routes/expense.routes.js';
 import { createExchangeRateRouter } from './routes/exchangeRate.routes.js';
 import { createJournalRouter } from './routes/journal.routes.js';
 import { createPaymentRouter } from './routes/payment.routes.js';
 import { createShipmentRouter } from './routes/shipment.routes.js';
 import { createTariffRouter } from './routes/tariff.routes.js';
+import { createUploadRouter } from './routes/upload.routes.js';
 import { createUserRouter } from './routes/user.routes.js';
 
 export interface AppOptions {
@@ -28,6 +33,8 @@ export interface AppOptions {
   jwtExpiresIn?: string;
   cargotrack?: CargoTrackConfig;
   cargotrackFetch?: typeof fetch;
+  uploadDir?: string;
+  overageIncomeHoldDays?: number;
 }
 
 export interface AppLocals {
@@ -36,6 +43,8 @@ export interface AppLocals {
   jwtExpiresIn: string;
   cargotrack?: CargoTrackConfig;
   cargotrackFetch?: typeof fetch;
+  uploadDir: string;
+  overageIncomeHoldDays: number;
 }
 
 export function createApp(options: AppOptions = {}): express.Express {
@@ -49,6 +58,8 @@ export function createApp(options: AppOptions = {}): express.Express {
     jwtExpiresIn: options.jwtExpiresIn ?? '8h',
     cargotrack: options.cargotrack,
     cargotrackFetch: options.cargotrackFetch,
+    uploadDir: options.uploadDir ?? process.env.UPLOAD_DIR ?? path.resolve(process.cwd(), 'uploads'),
+    overageIncomeHoldDays: options.overageIncomeHoldDays ?? 30,
   };
   app.locals.appDeps = locals;
 
@@ -71,6 +82,10 @@ export function createApp(options: AppOptions = {}): express.Express {
     app.use('/api/v1/tariffs', createTariffRouter(locals));
     app.use('/api/v1/customers', createCustomerRouter(locals));
     app.use('/api/v1/cash-sessions', createCashSessionRouter(locals));
+    app.use('/api/v1/expenses', createExpenseRouter(locals));
+    app.use('/api/v1/uploads', createUploadRouter(locals));
+    app.use('/api/v1/cash-overages', createCashOverageRouter(locals));
+    app.use('/api/v1/hr/employee-ar', createEmployeeReceivableRouter(locals));
     app.use('/api/v1/payments', createPaymentRouter(locals));
     app.use('/api/v1/delivery-zones', createDeliveryZoneRouter(locals));
     app.use('/api/v1/delivery-runs', createDeliveryRunRouter(locals));
