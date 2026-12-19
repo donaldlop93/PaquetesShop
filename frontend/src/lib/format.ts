@@ -164,6 +164,35 @@ export function canCancelShipments(role: string): boolean {
   return ['ADMIN', 'CAJERO'].includes(role);
 }
 
+export const ERRAND_TYPE_LABELS: Record<string, string> = {
+  COMPRA_ENCARGO: 'Compra por encargo',
+  MENSAJERIA_LOCAL: 'Mensajería local',
+  TRAMITE_BANCARIO: 'Trámite bancario',
+  DILIGENCIA_INTERNA: 'Diligencia interna',
+};
+
+export const ERRAND_STATUS_LABELS: Record<string, string> = {
+  ASIGNADO: 'Asignado',
+  EN_PROCESO: 'En proceso',
+  COMPLETADO: 'Completado',
+  ANULADO: 'Anulado',
+};
+
+export function errandTypeLabel(type: string): string {
+  return ERRAND_TYPE_LABELS[type] ?? type;
+}
+
+export function errandStatusLabel(status: string): string {
+  return ERRAND_STATUS_LABELS[status] ?? status;
+}
+
+export function errandStatusTone(status: string): Tone {
+  if (status === 'COMPLETADO') return 'success';
+  if (status === 'ANULADO') return 'danger';
+  if (status === 'EN_PROCESO') return 'info';
+  return 'warning';
+}
+
 export function describeError(
   error: unknown,
   messages: Record<string, string>,

@@ -521,6 +521,54 @@ export interface CompleteDeliveryStopInput {
   latitude?: number; longitude?: number; proofPhotoUrl?: string; clientRecordedAt?: string; isOfflineSync?: boolean;
 }
 
+export type ErrandType = 'COMPRA_ENCARGO' | 'MENSAJERIA_LOCAL' | 'TRAMITE_BANCARIO' | 'DILIGENCIA_INTERNA';
+export type ErrandStatus = 'ASIGNADO' | 'EN_PROCESO' | 'COMPLETADO' | 'ANULADO';
+export interface GeneralErrand {
+  id: string;
+  errandCode: string;
+  branchId: string;
+  branch: { id: string; code: string; name: string };
+  courier: { id: string; userId: string; fullName: string; vehiclePlate: string | null };
+  type: ErrandType;
+  requesterName: string;
+  requesterPhone: string | null;
+  pickupAddress: string;
+  dropoffAddress: string;
+  description: string;
+  purchaseAdvanceNio: string;
+  serviceFeeNio: string;
+  isInternalCompany: boolean;
+  status: ErrandStatus;
+  completionLat: string | null;
+  completionLng: string | null;
+  proofPhotoUrl: string | null;
+  completionNotes: string | null;
+  journalEntryId: string | null;
+  advanceJournalEntryId: string | null;
+  createdById: string;
+  createdAt: string;
+  completedAt: string | null;
+}
+export interface CreateErrandInput {
+  branchId: string;
+  courierId: string;
+  type: ErrandType;
+  requesterName: string;
+  requesterPhone?: string;
+  pickupAddress: string;
+  dropoffAddress: string;
+  description: string;
+  purchaseAdvanceNio?: string;
+  serviceFeeNio?: string;
+  isInternalCompany?: boolean;
+}
+export interface CompleteErrandInput {
+  completionLat: number;
+  completionLng: number;
+  proofPhotoUrl?: string;
+  completionNotes?: string;
+}
+
 export const api = {
   login(identifier: string, password: string, branchId?: string): Promise<LoginResponse> {
     return post<LoginResponse>('/api/v1/auth/login', null, {
@@ -690,6 +738,18 @@ export const api = {
   },
   settleDeliveryRun(token: string, id: string, input: { cashSessionId: string; courierFeeNio?: string }): Promise<{ run: DeliveryRun; journalEntryId: string | null; replayed: boolean }> {
     return post(`/api/v1/delivery-runs/${encodeURIComponent(id)}/settle`, token, input);
+  },
+  listErrands(token: string, query: { branchId?: string; status?: ErrandStatus; courierId?: string } = {}): Promise<{ errands: GeneralErrand[] }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/errands${suffix}`, { method: 'GET' }, token);
+  },
+  createErrand(token: string, input: CreateErrandInput): Promise<{ errand: GeneralErrand }> {
+    return post('/api/v1/errands', token, input);
+  },
+  completeErrand(token: string, id: string, input: CompleteErrandInput): Promise<{ errand: GeneralErrand; replayed: boolean }> {
+    return request(`/api/v1/errands/${encodeURIComponent(id)}/complete`, { method: 'PATCH', body: JSON.stringify(input) }, token);
   },
 };
 

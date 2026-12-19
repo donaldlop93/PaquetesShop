@@ -14,6 +14,7 @@ import { createCargotrackImportRouter } from './routes/cargotrackImport.routes.j
 import { createDeliveryRunRouter } from './routes/deliveryRun.routes.js';
 import { createDeliveryStopRouter } from './routes/deliveryStop.routes.js';
 import { createDeliveryZoneRouter } from './routes/deliveryZone.routes.js';
+import { createErrandRouter } from './routes/errand.routes.js';
 import { createExchangeRateRouter } from './routes/exchangeRate.routes.js';
 import { createJournalRouter } from './routes/journal.routes.js';
 import { createPaymentRouter } from './routes/payment.routes.js';
@@ -74,6 +75,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     app.use('/api/v1/delivery-zones', createDeliveryZoneRouter(locals));
     app.use('/api/v1/delivery-runs', createDeliveryRunRouter(locals));
     app.use('/api/v1/delivery-stops', createDeliveryStopRouter(locals));
+    app.use('/api/v1/errands', createErrandRouter(locals));
     app.use('/api/v1/integrations/cargotrack', createCargoTrackSyncRouter(locals));
   }
 

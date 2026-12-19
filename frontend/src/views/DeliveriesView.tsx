@@ -6,12 +6,21 @@ import {
   type DeliveryRun,
   type DeliveryStop,
   type DeliveryZone,
+  type ErrandType,
+  type GeneralErrand,
   type Shipment,
 } from '../api';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { ProvisionalReceipt } from '../components/ProvisionalReceipt';
-import { describeError, formatDateTime, formatMoney } from '../lib/format';
+import {
+  describeError,
+  errandStatusLabel,
+  errandStatusTone,
+  errandTypeLabel,
+  formatDateTime,
+  formatMoney,
+} from '../lib/format';
 import {
   createIndexedDbOfflineStore,
   enqueueOfflineDelivery,
@@ -60,8 +69,13 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
   const isAdmin = role === 'ADMIN';
   const canDispatch = ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA'].includes(role);
   const canSettle = ['ADMIN', 'CAJERO'].includes(role);
-  const [tab, setTab] = useState<'routes' | 'zones'>('routes');
+  const canCreateErrand = ['ADMIN', 'CAJERO'].includes(role);
+  const canCompleteErrand = ['ADMIN', 'CAJERO', 'REPARTIDOR'].includes(role);
+  const [tab, setTab] = useState<'routes' | 'zones' | 'errands'>('routes');
   const [runs, setRuns] = useState<DeliveryRun[]>([]);
+  const [errands, setErrands] = useState<GeneralErrand[]>([]);
+  const [errandCreateOpen, setErrandCreateOpen] = useState(false);
+  const [completeErrand, setCompleteErrand] = useState<GeneralErrand | null>(null);
   const [zones, setZones] = useState<DeliveryZone[]>([]);
   const [couriers, setCouriers] = useState<DeliveryCourier[]>([]);
   const [eligible, setEligible] = useState<Shipment[]>([]);
@@ -99,12 +113,14 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
     setLoading(true);
     setError('');
     try {
-      const [runRes, zoneRes] = await Promise.all([
+      const [runRes, zoneRes, errandRes] = await Promise.all([
         api.listDeliveryRuns(token, { branchId }),
         api.listDeliveryZones(token, branchId, isAdmin),
+        api.listErrands(token, { branchId }),
       ]);
       setRuns(runRes.runs);
       setZones(zoneRes.zones);
+      setErrands(errandRes.errands);
     } catch (err) {
       handleError(err);
     } finally {
@@ -147,6 +163,8 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
 
   useEffect(() => {
     setSelectedRunId('');
+    setErrandCreateOpen(false);
+    setCompleteErrand(null);
     void reload();
   }, [reload]);
 
@@ -196,15 +214,21 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
               <Icon name="plus" size={16} /> Nueva ruta
             </button>
           )}
+          {canCreateErrand && tab === 'errands' && (
+            <button type="button" className="btn btn-primary" onClick={() => setErrandCreateOpen(true)}>
+              <Icon name="plus" size={16} /> Nuevo mandado
+            </button>
+          )}
         </div>
       </header>
 
-      {!isRepartidor && (
-        <div className="tabs" role="tablist">
-          <button type="button" className={`tab ${tab === 'routes' ? 'active' : ''}`} onClick={() => setTab('routes')}>Rutas</button>
+      <div className="tabs" role="tablist">
+        <button type="button" className={`tab ${tab === 'routes' ? 'active' : ''}`} onClick={() => setTab('routes')}>Rutas</button>
+        <button type="button" className={`tab ${tab === 'errands' ? 'active' : ''}`} onClick={() => setTab('errands')}>Mandados</button>
+        {!isRepartidor && (
           <button type="button" className={`tab ${tab === 'zones' ? 'active' : ''}`} onClick={() => setTab('zones')}>Zonas de entrega</button>
-        </div>
-      )}
+        )}
+      </div>
 
       {error && <div className="alert alert-error">{error}</div>}
       {notice && <div className="alert alert-success">{notice}</div>}
@@ -333,6 +357,79 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
         <ZonesPanel token={token} branchId={branchId} zones={zones} canEdit={isAdmin} onSaved={() => void reload()} onError={handleError} />
       )}
 
+      {tab === 'errands' && (
+        <section className="panel">
+          <header className="panel-header">
+            <div>
+              <h2>{isRepartidor ? 'Mis mandados asignados' : 'Mandados generales'}</h2>
+              <p className="muted">Fondo de terceros (2103.02) separado de la tarifa de servicio (4101.04).</p>
+            </div>
+            <span className="muted">{errands.length} mandados</span>
+          </header>
+          {errands.length === 0 ? (
+            <p className="empty-state">{loading ? 'Cargando mandados…' : 'No hay mandados registrados.'}</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr><th>Código</th><th>Tipo</th><th>Solicitante</th><th>Repartidor</th><th>Fondo tercero</th><th>Tarifa</th><th>Estado</th><th /></tr>
+                </thead>
+                <tbody>
+                  {errands.map((errand) => (
+                    <tr key={errand.id}>
+                      <td><strong>{errand.errandCode}</strong><br /><small className="muted">{errand.isInternalCompany ? 'Interno' : 'Externo'}</small></td>
+                      <td>{errandTypeLabel(errand.type)}</td>
+                      <td>{errand.requesterName}<br /><small className="muted">{errand.description}</small></td>
+                      <td>{errand.courier.fullName}</td>
+                      <td>{formatMoney(errand.purchaseAdvanceNio, 'NIO')}</td>
+                      <td>{formatMoney(errand.serviceFeeNio, 'NIO')}</td>
+                      <td>
+                        <span className={`badge badge-${errandStatusTone(errand.status)}`}>{errandStatusLabel(errand.status)}</span>
+                        {errand.status === 'COMPLETADO' && <><br /><small className="muted">{formatDateTime(errand.completedAt)}</small></>}
+                      </td>
+                      <td>
+                        {errand.status !== 'COMPLETADO' && errand.status !== 'ANULADO' && canCompleteErrand && (
+                          <button type="button" className="btn btn-primary btn-sm" onClick={() => setCompleteErrand(errand)}>Completar</button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {errandCreateOpen && (
+        <CreateErrandModal
+          token={token}
+          branchId={branchId}
+          couriers={couriers}
+          onClose={() => setErrandCreateOpen(false)}
+          onCreated={async (errand) => {
+            setErrandCreateOpen(false);
+            setNotice(`Mandado ${errand.errandCode} creado y asignado.`);
+            await reload();
+          }}
+          onError={handleError}
+        />
+      )}
+
+      {completeErrand && (
+        <CompleteErrandModal
+          token={token}
+          errand={completeErrand}
+          onClose={() => setCompleteErrand(null)}
+          onDone={async (message) => {
+            setCompleteErrand(null);
+            setNotice(message);
+            await reload();
+          }}
+          onError={handleError}
+        />
+      )}
+
       {createOpen && (
         <CreateRunModal
           token={token}
@@ -390,6 +487,202 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
         />
       )}
     </div>
+  );
+}
+
+const ERRAND_ERROR_MESSAGES: Record<string, string> = {
+  VALIDATION_ERROR: 'Revisa los datos: hay campos inválidos o incompletos.',
+  COURIER_INVALID: 'El repartidor seleccionado no es un motomandado activo.',
+  COURIER_BRANCH_MISMATCH: 'El repartidor pertenece a otra sucursal.',
+  INTERNAL_ERRAND_FEE_NOT_ALLOWED: 'Los mandados internos no pueden tener tarifa de servicio.',
+  ERRAND_FORBIDDEN: 'Solo el repartidor asignado o un usuario autorizado puede completar este mandado.',
+  ERRAND_NOT_FOUND: 'El mandado ya no existe.',
+  ERRAND_CANCELLED: 'El mandado está anulado.',
+  FORBIDDEN: 'No tienes permiso para realizar esta acción.',
+  BRANCH_FORBIDDEN: 'No tienes acceso a esta sucursal.',
+};
+
+function errandErrorMessage(err: unknown) {
+  return describeError(err, ERRAND_ERROR_MESSAGES, 'No se pudo completar la operación del mandado.');
+}
+
+function CreateErrandModal({
+  token,
+  branchId,
+  couriers,
+  onClose,
+  onCreated,
+  onError,
+}: {
+  token: string;
+  branchId: string;
+  couriers: DeliveryCourier[];
+  onClose: () => void;
+  onCreated: (errand: GeneralErrand) => void | Promise<void>;
+  onError: (err: unknown) => void;
+}) {
+  const [courierId, setCourierId] = useState(couriers[0]?.id ?? '');
+  const [type, setType] = useState<ErrandType>('COMPRA_ENCARGO');
+  const [requesterName, setRequesterName] = useState('');
+  const [requesterPhone, setRequesterPhone] = useState('');
+  const [pickupAddress, setPickupAddress] = useState('');
+  const [dropoffAddress, setDropoffAddress] = useState('');
+  const [description, setDescription] = useState('');
+  const [advance, setAdvance] = useState('0.00');
+  const [fee, setFee] = useState('0.00');
+  const [internal, setInternal] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [localError, setLocalError] = useState('');
+
+  const submit = async () => {
+    if (!courierId || requesterName.trim().length < 2 || pickupAddress.trim().length < 3 || dropoffAddress.trim().length < 3 || description.trim().length < 3) {
+      setLocalError('Completa repartidor, solicitante, direcciones y descripción.');
+      return;
+    }
+    setSaving(true);
+    setLocalError('');
+    try {
+      const { errand } = await api.createErrand(token, {
+        branchId,
+        courierId,
+        type,
+        requesterName: requesterName.trim(),
+        ...(requesterPhone.trim() ? { requesterPhone: requesterPhone.trim() } : {}),
+        pickupAddress: pickupAddress.trim(),
+        dropoffAddress: dropoffAddress.trim(),
+        description: description.trim(),
+        purchaseAdvanceNio: advance.trim() || '0.00',
+        serviceFeeNio: internal ? '0.00' : fee.trim() || '0.00',
+        isInternalCompany: internal,
+      });
+      await onCreated(errand);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onError(err);
+      else setLocalError(errandErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Nuevo mandado general"
+      onClose={onClose}
+      footer={<><button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button><button type="button" className="btn btn-primary" disabled={saving} onClick={() => void submit()}>{saving ? 'Registrando…' : 'Registrar mandado'}</button></>}
+    >
+      {localError && <div className="alert alert-error">{localError}</div>}
+      <div className="form-grid">
+        <label className="field"><span>Repartidor</span>
+          <select value={courierId} onChange={(event) => setCourierId(event.target.value)}>
+            <option value="">Seleccionar…</option>
+            {couriers.map((courier) => <option key={courier.id} value={courier.id}>{courier.fullName}{courier.vehiclePlate ? ` · ${courier.vehiclePlate}` : ''}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Tipo de mandado</span>
+          <select value={type} onChange={(event) => setType(event.target.value as ErrandType)}>
+            <option value="COMPRA_ENCARGO">Compra por encargo</option>
+            <option value="MENSAJERIA_LOCAL">Mensajería local</option>
+            <option value="TRAMITE_BANCARIO">Trámite bancario</option>
+            <option value="DILIGENCIA_INTERNA">Diligencia interna</option>
+          </select>
+        </label>
+        <label className="field"><span>Solicitante</span><input value={requesterName} onChange={(event) => setRequesterName(event.target.value)} maxLength={120} /></label>
+        <label className="field"><span>Teléfono solicitante (opcional)</span><input value={requesterPhone} onChange={(event) => setRequesterPhone(event.target.value)} maxLength={20} /></label>
+        <label className="field"><span>Dirección de retiro</span><input value={pickupAddress} onChange={(event) => setPickupAddress(event.target.value)} maxLength={200} /></label>
+        <label className="field"><span>Dirección de entrega</span><input value={dropoffAddress} onChange={(event) => setDropoffAddress(event.target.value)} maxLength={200} /></label>
+        <label className="field"><span>Descripción</span><input value={description} onChange={(event) => setDescription(event.target.value)} maxLength={300} /></label>
+        <label className="field"><span>Fondo de terceros (NIO)</span><input value={advance} onChange={(event) => setAdvance(event.target.value)} inputMode="decimal" placeholder="0.00" />
+          <small className="muted">Se registra como custodia 2103.02, no es ingreso.</small>
+        </label>
+        <label className="field"><span>Tarifa del servicio (NIO)</span><input value={internal ? '0.00' : fee} onChange={(event) => setFee(event.target.value)} inputMode="decimal" disabled={internal} placeholder="0.00" />
+          <small className="muted">Único monto reconocido como ingreso 4101.04.</small>
+        </label>
+        <label className="checkbox-row"><input type="checkbox" checked={internal} onChange={(event) => { setInternal(event.target.checked); if (event.target.checked) setFee('0.00'); }} /><span>Diligencia interna de la empresa (tarifa 0)</span></label>
+      </div>
+    </Modal>
+  );
+}
+
+function CompleteErrandModal({
+  token,
+  errand,
+  onClose,
+  onDone,
+  onError,
+}: {
+  token: string;
+  errand: GeneralErrand;
+  onClose: () => void;
+  onDone: (message: string) => void | Promise<void>;
+  onError: (err: unknown) => void;
+}) {
+  const [lat, setLat] = useState('');
+  const [lng, setLng] = useState('');
+  const [proofPhotoUrl, setProofPhotoUrl] = useState('');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [localError, setLocalError] = useState('');
+
+  const useMyLocation = () => {
+    if (!navigator.geolocation) { setLocalError('Este dispositivo no soporta GPS.'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setLat(position.coords.latitude.toFixed(7));
+        setLng(position.coords.longitude.toFixed(7));
+      },
+      () => setLocalError('No se pudo obtener GPS. Activa la ubicación e intenta de nuevo.'),
+      { enableHighAccuracy: true, timeout: 15000 },
+    );
+  };
+
+  const submit = async () => {
+    const latitude = Number(lat);
+    const longitude = Number(lng);
+    if (!lat.trim() || !lng.trim() || !Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      setLocalError('Captura tu ubicación GPS o ingresa coordenadas válidas antes de completar.');
+      return;
+    }
+    setSaving(true);
+    setLocalError('');
+    try {
+      const { errand: updated, replayed } = await api.completeErrand(token, errand.id, {
+        completionLat: latitude,
+        completionLng: longitude,
+        ...(proofPhotoUrl.trim() ? { proofPhotoUrl: proofPhotoUrl.trim() } : {}),
+        ...(notes.trim() ? { completionNotes: notes.trim() } : {}),
+      });
+      await onDone(replayed
+        ? `El mandado ${updated.errandCode} ya estaba completado.`
+        : `Mandado ${updated.errandCode} completado. ${Number(updated.serviceFeeNio) > 0 ? 'Tarifa registrada en 4101.04.' : 'Sin ingreso por tarifa.'}`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onError(err);
+      else setLocalError(errandErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Completar mandado ${errand.errandCode}`}
+      onClose={onClose}
+      footer={<><button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button><button type="button" className="btn btn-primary" disabled={saving} onClick={() => void submit()}>{saving ? 'Completando…' : 'Completar mandado'}</button></>}
+    >
+      {localError && <div className="alert alert-error">{localError}</div>}
+      <p className="muted">
+        {errand.requesterName} · {errandTypeLabel(errand.type)} · Fondo de terceros {formatMoney(errand.purchaseAdvanceNio, 'NIO')} · Tarifa {formatMoney(errand.serviceFeeNio, 'NIO')}
+      </p>
+      <div className="form-grid">
+        <label className="field"><span>Latitud GPS</span><input value={lat} onChange={(event) => setLat(event.target.value)} inputMode="decimal" placeholder="13.0919000" /></label>
+        <label className="field"><span>Longitud GPS</span><input value={lng} onChange={(event) => setLng(event.target.value)} inputMode="decimal" placeholder="-86.0011000" /></label>
+        <label className="field"><span>URL de foto de evidencia (opcional)</span><input value={proofPhotoUrl} onChange={(event) => setProofPhotoUrl(event.target.value)} maxLength={300} /></label>
+        <label className="field"><span>Notas de cierre (opcional)</span><input value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} /></label>
+      </div>
+      <div className="row-actions">
+        <button type="button" className="btn btn-secondary btn-sm" onClick={useMyLocation}>Capturar GPS</button>
+        <span className="muted">{lat && lng ? `GPS: ${lat}, ${lng}` : 'Sin ubicación GPS'}</span>
+      </div>
+    </Modal>
   );
 }
 

@@ -3,6 +3,9 @@ import {
   canCancelShipments,
   canManageCustomers,
   describeError,
+  errandStatusLabel,
+  errandStatusTone,
+  errandTypeLabel,
   formatDate,
   formatMoney,
   formatTaxPercent,
@@ -64,6 +67,16 @@ describe('presentation helpers', () => {
     expect(ledgerStatusLabel('PAID')).toBe('Pagada');
     expect(ledgerStatusTone('OVERDUE')).toBe('danger');
     expect(ledgerStatusTone('PAID')).toBe('success');
+  });
+
+  it('translates errand types and statuses', () => {
+    expect(errandTypeLabel('COMPRA_ENCARGO')).toBe('Compra por encargo');
+    expect(errandTypeLabel('TRAMITE_BANCARIO')).toBe('Trámite bancario');
+    expect(errandStatusLabel('ASIGNADO')).toBe('Asignado');
+    expect(errandStatusLabel('COMPLETADO')).toBe('Completado');
+    expect(errandStatusTone('COMPLETADO')).toBe('success');
+    expect(errandStatusTone('ANULADO')).toBe('danger');
+    expect(errandStatusTone('ASIGNADO')).toBe('warning');
   });
 
   it('computes the Nicaragua calendar date from a UTC instant', () => {
