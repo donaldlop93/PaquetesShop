@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { ShipmentStatus } from '@prisma/client';
+import { DeliveryChannel, ReconciliationStatus, ShipmentStatus } from '@prisma/client';
 import { z } from 'zod';
 import type { AppLocals } from '../app.js';
 import { HttpError, asyncHandler } from '../http/errors.js';
@@ -13,6 +13,7 @@ import {
   listShipments,
   serializeShipment,
 } from '../services/shipment.service.js';
+import { transitionShipmentStatus } from '../services/shipment-status.service.js';
 
 const decimalField = (maxDecimals: number) =>
   z
@@ -81,6 +82,7 @@ const optionalQueryString = (max: number) =>
 const listShipmentsQuerySchema = z.object({
   branchId: optionalQueryString(64),
   status: z.nativeEnum(ShipmentStatus).optional(),
+  reconciliationStatus: z.nativeEnum(ReconciliationStatus).optional(),
   customerId: optionalQueryString(64),
   search: optionalQueryString(100),
   page: z.coerce.number().int().min(1).default(1),
@@ -90,6 +92,29 @@ const listShipmentsQuerySchema = z.object({
 const cancelShipmentSchema = z
   .object({
     reason: z.string().trim().min(5).max(300),
+  })
+  .strict();
+
+const deliveryRecordSchema = z
+  .object({
+    channel: z.nativeEnum(DeliveryChannel),
+    receivedByName: z.string().trim().min(2).max(120),
+    receivedByDocument: z.string().trim().max(30).nullable().optional(),
+    deliveryNotes: z.string().trim().max(300).nullable().optional(),
+    gpsLat: z.number().min(-90).max(90).nullable().optional(),
+    gpsLng: z.number().min(-180).max(180).nullable().optional(),
+    proofPhotoUrl: z.string().trim().max(300).nullable().optional(),
+  })
+  .strict();
+
+const transitionStatusSchema = z
+  .object({
+    toStatus: z.nativeEnum(ShipmentStatus),
+    location: z.string().trim().min(2).max(100),
+    notes: z.string().trim().max(300).nullable().optional(),
+    warehouseReceipt: z.string().trim().max(40).nullable().optional(),
+    awbNumber: z.string().trim().max(40).nullable().optional(),
+    deliveryRecord: deliveryRecordSchema.nullable().optional(),
   })
   .strict();
 
@@ -139,6 +164,7 @@ export function createShipmentRouter(deps: AppLocals): Router {
         branchId: query.branchId,
         allowedBranchIds: req.auth.role === 'ADMIN' ? undefined : req.auth.branchIds,
         status: query.status,
+        reconciliationStatus: query.reconciliationStatus,
         customerId: query.customerId,
         search: query.search,
         page: query.page,
@@ -163,6 +189,29 @@ export function createShipmentRouter(deps: AppLocals): Router {
       if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
       const shipment = await getShipment(deps.prisma, req.params.id);
       assertBranchAccess(req.auth, shipment.branchId);
+      res.status(200).json({ shipment: serializeShipment(shipment) });
+    }),
+  );
+
+  router.patch(
+    '/:id/status',
+    requireRole('ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'REPARTIDOR'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const input = parseBody(transitionStatusSchema, req.body);
+      const existing = await getShipment(deps.prisma, req.params.id);
+      assertBranchAccess(req.auth, existing.branchId);
+      const shipment = await transitionShipmentStatus(
+        deps.prisma,
+        req.params.id,
+        {
+          ...input,
+          warehouseReceipt: input.warehouseReceipt ?? null,
+          awbNumber: input.awbNumber ?? null,
+          deliveryRecord: input.deliveryRecord ?? null,
+        },
+        { userId: req.auth.userId, role: req.auth.role, ipAddress: req.ip },
+      );
       res.status(200).json({ shipment: serializeShipment(shipment) });
     }),
   );

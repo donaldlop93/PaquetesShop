@@ -1,4 +1,4 @@
-import { Prisma, type PaymentMode, type PrismaClient, type ServiceModality, type ShipmentStatus } from '@prisma/client';
+import { Prisma, type PaymentMode, type PrismaClient, type ReconciliationStatus, type ServiceModality, type ShipmentStatus } from '@prisma/client';
 import { HttpError } from '../http/errors.js';
 import { roundHalfUp, toDecimal } from '../utils/decimal.js';
 import { writeAuditLog } from './audit.service.js';
@@ -48,7 +48,7 @@ interface NormalizedShipmentInput {
   carrierTracking: string | null;
 }
 
-const shipmentInclude = {
+export const shipmentInclude = {
   warehouseReceipt: true,
   events: { orderBy: { createdAt: 'asc' as const } },
 } satisfies Prisma.ShipmentInclude;
@@ -350,7 +350,14 @@ export function serializeShipment(shipment: ShipmentDetail) {
     deliveryFeeNio: shipment.deliveryFeeNio.toFixed(2),
     deliveryAttemptCount: shipment.deliveryAttemptCount,
     deliveryChannel: shipment.deliveryChannel,
+    deliveredByUserId: shipment.deliveredByUserId,
+    receivedByName: shipment.receivedByName,
+    receivedByDocument: shipment.receivedByDocument,
+    deliveryNotes: shipment.deliveryNotes,
     deliveredAt: shipment.deliveredAt?.toISOString() ?? null,
+    deliveryLat: fixed(shipment.deliveryLat, 7),
+    deliveryLng: fixed(shipment.deliveryLng, 7),
+    proofPhotoUrl: shipment.proofPhotoUrl,
     whatsappOptIn: shipment.whatsappOptIn,
     whatsappOptInAt: shipment.whatsappOptInAt?.toISOString() ?? null,
     whatsappOptOutAt: shipment.whatsappOptOutAt?.toISOString() ?? null,
@@ -376,6 +383,7 @@ export interface ListShipmentsInput {
   branchId?: string;
   allowedBranchIds?: string[];
   status?: ShipmentStatus;
+  reconciliationStatus?: ReconciliationStatus;
   customerId?: string;
   search?: string;
   page: number;
@@ -393,6 +401,7 @@ export async function listShipments(
     where.branchId = { in: input.allowedBranchIds };
   }
   if (input.status) where.status = input.status;
+  if (input.reconciliationStatus) where.reconciliationStatus = input.reconciliationStatus;
   if (input.customerId) where.customerId = input.customerId;
   if (input.search) {
     const term = input.search.trim();
