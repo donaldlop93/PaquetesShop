@@ -4,6 +4,7 @@ import { HttpError } from '../http/errors.js';
 import { dateOnlyToUtcDate, nicaraguaToday } from '../utils/accounting-date.js';
 import { roundHalfUp, toDecimal } from '../utils/decimal.js';
 import { writeAuditLog } from './audit.service.js';
+import { enqueueMilestoneNotification } from './whatsapp.service.js';
 
 export interface CompleteDeliveryStopInput {
   idempotencyKey: string;
@@ -306,6 +307,7 @@ export async function completeDeliveryStop(
         createdById: actor.userId,
       },
     });
+    await enqueueMilestoneNotification(tx, stop.shipmentId, 'ENTREGADO', now);
     await writeAuditLog(tx, {
       userId: actor.userId,
       action: 'DELIVERY_STOP_COMPLETED',

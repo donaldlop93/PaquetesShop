@@ -3,6 +3,7 @@ import type { Prisma, PrismaClient, UserRole } from '@prisma/client';
 import { HttpError } from '../http/errors.js';
 import { postJournalEntryInTransaction, type JournalLineInput } from './accounting.service.js';
 import { writeAuditLog } from './audit.service.js';
+import { enqueueMilestoneNotification } from './whatsapp.service.js';
 import { resolveActiveZone } from './delivery-zone.service.js';
 import { dateOnlyToUtcDate, nicaraguaToday } from '../utils/accounting-date.js';
 import { roundHalfUp, toDecimal } from '../utils/decimal.js';
@@ -229,6 +230,7 @@ export async function createDeliveryRun(
           createdById: actor.userId,
         },
       });
+      await enqueueMilestoneNotification(tx, shipment.id, 'EN_RUTA_ENTREGA');
     }
 
     await writeAuditLog(tx, {

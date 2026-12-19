@@ -6,6 +6,7 @@ import {
   type CargoTrackConfig,
 } from '../integrations/cargotrack-client.js';
 import { writeAuditLog } from './audit.service.js';
+import { enqueueMilestoneNotification } from './whatsapp.service.js';
 import { shipmentInclude, type ShipmentDetail } from './shipment.service.js';
 
 export interface CargoTrackSyncActor {
@@ -142,6 +143,7 @@ export async function syncShipmentWithCargoTrack(
           createdById: options.actor.userId,
         },
       });
+      await enqueueMilestoneNotification(tx, shipmentId, target, now);
       currentStatus = target;
       changed = true;
     }

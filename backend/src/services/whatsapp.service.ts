@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import type { NotificationOutbox, PrismaClient } from '@prisma/client';
+import type { NotificationOutbox, Prisma, PrismaClient } from '@prisma/client';
+import { roundHalfUp, toDecimal } from '../utils/decimal.js';
 
 export interface WhatsappConfig {
   enabled: boolean;
@@ -13,6 +14,114 @@ export interface WhatsappConfig {
 
 export const MAX_WHATSAPP_ATTEMPTS = 5;
 const OPT_OUT_WORDS = new Set(['BAJA', 'STOP', 'ALTO', 'CANCELAR']);
+const MILESTONE_TEMPLATES: Record<string, string> = {
+  EN_BODEGA_MIAMI: 'paquete_miami_wr_v1',
+  EN_BODEGA_JINOTEGA: 'paquete_listo_retiro_v1',
+  EN_RUTA_ENTREGA: 'paquete_en_ruta_v1',
+  ENTREGADO: 'paquete_entregado_v1',
+};
+const CONSOLIDATION_WINDOW_MS = 90 * 1000;
+
+export async function enqueueMilestoneNotification(
+  tx: Prisma.TransactionClient,
+  shipmentId: string,
+  milestone: string,
+  now: Date = new Date(),
+) {
+  const templateName = MILESTONE_TEMPLATES[milestone];
+  if (!templateName) return null;
+  const shipment = await tx.shipment.findUnique({
+    where: { id: shipmentId },
+    include: {
+      customer: { select: { id: true, fullName: true, phone: true, whatsappOptIn: true, whatsappOptOutAt: true } },
+      branch: { select: { address: true, name: true } },
+    },
+  });
+  if (!shipment || !shipment.customerId || !shipment.customer) return null;
+  const customer = shipment.customer;
+  if (!customer.whatsappOptIn || customer.whatsappOptOutAt !== null) return null;
+
+  const cutoff = new Date(now.getTime() - CONSOLIDATION_WINDOW_MS);
+  const existing = await tx.notificationOutbox.findFirst({
+    where: {
+      customerId: customer.id,
+      milestone,
+      status: 'PENDING',
+      createdAt: { gte: cutoff },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+  const existingPayload = existing?.payloadJson && typeof existing.payloadJson === 'object' && !Array.isArray(existing.payloadJson)
+    ? (existing.payloadJson as Record<string, unknown>)
+    : {};
+  const shipmentIds = Array.from(
+    new Set([...(Array.isArray(existingPayload.shipmentIds) ? existingPayload.shipmentIds.map(String) : []), existing?.shipmentId ?? shipment.id]),
+  );
+  if (!shipmentIds.includes(shipment.id)) shipmentIds.push(shipment.id);
+
+  const grouped = await tx.shipment.findMany({
+    where: { id: { in: shipmentIds } },
+    select: {
+      id: true,
+      trackingCode: true,
+      declaredWeightLb: true,
+      verifiedWeightLb: true,
+      totalBaseNio: true,
+      paidBaseNio: true,
+      receivedByName: true,
+    },
+  });
+  let totalWeight = toDecimal(0);
+  let totalBilled = toDecimal(0);
+  let totalPaid = toDecimal(0);
+  const listing = grouped.map((item) => {
+    const weight = item.verifiedWeightLb ?? item.declaredWeightLb;
+    totalWeight = totalWeight.plus(weight);
+    totalBilled = totalBilled.plus(item.totalBaseNio);
+    totalPaid = totalPaid.plus(item.paidBaseNio);
+    return `${item.trackingCode} (${weight.toFixed(2)} lb)`;
+  }).join(', ');
+  const balance = roundHalfUp(totalBilled.minus(totalPaid));
+  const publicBase = process.env.PUBLIC_TRACKING_BASE_URL ?? `${process.env.APP_DOMAIN ? `https://${process.env.APP_DOMAIN}` : ''}/rastreo`;
+  const third =
+    milestone === 'EN_BODEGA_MIAMI'
+      ? `${roundHalfUp(totalWeight).toFixed(2)} lb`
+      : milestone === 'EN_BODEGA_JINOTEGA'
+        ? shipment.branch.address
+        : milestone === 'EN_RUTA_ENTREGA'
+          ? 'Motomandado asignado'
+          : shipment.receivedByName ?? 'Receptor';
+  const fourth =
+    milestone === 'EN_BODEGA_MIAMI'
+      ? publicBase
+      : milestone === 'EN_BODEGA_JINOTEGA'
+        ? `Saldo C$ ${balance.toFixed(2)}`
+        : milestone === 'EN_RUTA_ENTREGA'
+          ? `A pagar C$ ${balance.toFixed(2)}`
+          : `Total C$ ${roundHalfUp(totalBilled).toFixed(2)} / Pagado C$ ${roundHalfUp(totalPaid).toFixed(2)} / Saldo C$ ${balance.toFixed(2)}`;
+  const bodyParameters = [customer.fullName, listing || shipment.trackingCode, third, fourth];
+  const payloadJson = { shipmentIds, bodyParameters };
+  if (existing) {
+    return tx.notificationOutbox.update({
+      where: { id: existing.id },
+      data: { payloadJson, recipientPhone: customer.phone },
+    });
+  }
+  return tx.notificationOutbox.create({
+    data: {
+      customerId: customer.id,
+      milestone,
+      groupKey: `${customer.id}:${milestone}:${now.getTime()}`,
+      recipientPhone: customer.phone,
+      templateName,
+      templateLang: 'es',
+      payloadJson,
+      shipmentId: shipment.id,
+      status: 'PENDING',
+      nextRetryAt: new Date(now.getTime() + CONSOLIDATION_WINDOW_MS),
+    },
+  });
+}
 
 export function bodyParameters(payloadJson: unknown): string[] {
   if (Array.isArray(payloadJson)) return payloadJson.map((item) => String(item));

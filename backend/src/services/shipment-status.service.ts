@@ -6,6 +6,7 @@ import type {
 } from '@prisma/client';
 import { HttpError } from '../http/errors.js';
 import { writeAuditLog } from './audit.service.js';
+import { enqueueMilestoneNotification } from './whatsapp.service.js';
 import { shipmentInclude } from './shipment.service.js';
 
 export interface DeliveryRecordInput {
@@ -189,6 +190,7 @@ export async function transitionShipmentStatus(
       },
       ipAddress: actor.ipAddress,
     });
+    await enqueueMilestoneNotification(tx, shipmentId, input.toStatus, now);
     return tx.shipment.findUniqueOrThrow({ where: { id: shipmentId }, include: shipmentInclude });
   });
 }

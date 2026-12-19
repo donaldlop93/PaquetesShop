@@ -3,7 +3,7 @@ import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app';
-import { processNotificationBatch } from '../../src/services/whatsapp.service';
+import { enqueueMilestoneNotification, processNotificationBatch } from '../../src/services/whatsapp.service';
 import { closePool } from './helpers';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -21,7 +21,13 @@ const whatsapp = {
 };
 const app = createApp({ prisma, jwtSecret: 'whatsapp-test-secret-0123456789-01234', whatsapp });
 
-const created = { customerIds: [] as string[], outboxIds: [] as string[] };
+const created = {
+  customerIds: [] as string[],
+  outboxIds: [] as string[],
+  shipmentIds: [] as string[],
+  branchIds: [] as string[],
+  userIds: [] as string[],
+};
 
 function suffix() {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toLowerCase();
@@ -69,9 +75,16 @@ function sign(body: string) {
 
 afterEach(async () => {
   if (created.outboxIds.length) await prisma.notificationOutbox.deleteMany({ where: { id: { in: created.outboxIds } } });
+  if (created.customerIds.length) await prisma.notificationOutbox.deleteMany({ where: { customerId: { in: created.customerIds } } });
+  if (created.shipmentIds.length) await prisma.shipment.deleteMany({ where: { id: { in: created.shipmentIds } } });
   if (created.customerIds.length) await prisma.customer.deleteMany({ where: { id: { in: created.customerIds } } });
+  if (created.userIds.length) await prisma.user.deleteMany({ where: { id: { in: created.userIds } } });
+  if (created.branchIds.length) await prisma.branch.deleteMany({ where: { id: { in: created.branchIds } } });
   created.outboxIds = [];
   created.customerIds = [];
+  created.shipmentIds = [];
+  created.userIds = [];
+  created.branchIds = [];
 });
 
 afterAll(async () => {
@@ -120,6 +133,69 @@ describe('WhatsApp worker and webhook', () => {
     expect(retried.nextRetryAt.getTime()).toBeGreaterThan(Date.now());
     const opted = await prisma.notificationOutbox.findUniqueOrThrow({ where: { id: optedOutRow.id } });
     expect(opted.status).toBe('OPTED_OUT');
+  });
+
+  it('enqueues milestone notifications and consolidates shipments within 90 seconds', async () => {
+    const customer = await makeCustomer(true);
+    const tag = suffix();
+    const branch = await prisma.branch.create({
+      data: {
+        code: `WA${tag}`.slice(0, 12).toUpperCase(),
+        name: 'Sucursal WhatsApp',
+        address: '3ra Avenida Noreste, Jinotega',
+        phone: '555-0403',
+        latitude: '13.0911',
+        longitude: '-86.0022',
+      },
+    });
+    created.branchIds.push(branch.id);
+    const user = await prisma.user.create({
+      data: { username: `wa_${tag}`, email: `wa_${tag}@example.test`, passwordHash: 'not-used', fullName: 'Operador WA', role: 'ADMIN' },
+    });
+    created.userIds.push(user.id);
+    const makeShipment = async (tracking: string) => {
+      const shipment = await prisma.shipment.create({
+        data: {
+          idempotencyKey: crypto.randomUUID(),
+          trackingCode: tracking,
+          branchId: branch.id,
+          customerId: customer.id,
+          modality: 'AIR',
+          declaredWeightLb: '2.0000',
+          description: 'Paquete WhatsApp',
+          exchangeRateUsed: '36.6243',
+          totalBaseNio: '100.00',
+          paidBaseNio: '40.00',
+          status: 'EN_BODEGA_JINOTEGA',
+          createdById: user.id,
+        },
+      });
+      created.shipmentIds.push(shipment.id);
+      return shipment;
+    };
+    const first = await makeShipment(`PJ-AIR-WA1-${tag}`);
+    const second = await makeShipment(`PJ-AIR-WA2-${tag}`);
+    const now = new Date();
+    await prisma.$transaction(async (tx) => {
+      await enqueueMilestoneNotification(tx, first.id, 'EN_BODEGA_JINOTEGA', now);
+    });
+    await prisma.$transaction(async (tx) => {
+      await enqueueMilestoneNotification(tx, second.id, 'EN_BODEGA_JINOTEGA', new Date(now.getTime() + 30_000));
+    });
+    const rows = await prisma.notificationOutbox.findMany({ where: { customerId: customer.id, milestone: 'EN_BODEGA_JINOTEGA' } });
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    created.outboxIds.push(row.id);
+    expect(row.templateName).toBe('paquete_listo_retiro_v1');
+    expect(row.nextRetryAt.getTime()).toBeGreaterThan(now.getTime() + 80_000);
+    const payload = row.payloadJson as { shipmentIds: string[]; bodyParameters: string[] };
+    expect(payload.shipmentIds.sort()).toEqual([first.id, second.id].sort());
+    expect(payload.bodyParameters[1]).toContain(first.trackingCode);
+    expect(payload.bodyParameters[1]).toContain(second.trackingCode);
+    expect(payload.bodyParameters[3]).toContain('C$ 120.00');
+
+    const nonMilestone = await prisma.$transaction((tx) => enqueueMilestoneNotification(tx, first.id, 'EN_TRANSITO'));
+    expect(nonMilestone).toBeNull();
   });
 
   it('verifies the webhook challenge and rejects invalid signatures', async () => {
