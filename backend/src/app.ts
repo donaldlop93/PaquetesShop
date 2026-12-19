@@ -4,6 +4,7 @@ import { getPrisma } from './db/prisma.js';
 import { errorHandler } from './http/errors.js';
 import { createGlobalLimiter } from './middleware/rateLimit.js';
 import { createAuthRouter } from './routes/auth.routes.js';
+import { createBranchRouter } from './routes/branch.routes.js';
 
 export interface AppOptions {
   prisma?: PrismaClient;
@@ -37,6 +38,7 @@ export function createApp(options: AppOptions = {}): express.Express {
 
   app.use('/api/v1', createGlobalLimiter());
   app.use('/api/v1/auth', createAuthRouter(locals));
+  app.use('/api/v1/branches', createBranchRouter(locals));
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'NOT_FOUND' });
