@@ -47,7 +47,28 @@ describe('api client', () => {
       branchId: 'b1',
       tariffId: 't1',
       weightLb: '2.5000',
+      idempotencyKey: '11111111-1111-4111-8111-111111111111',
     });
+  });
+
+  it('returns total alongside customers and surfaces authorization errors', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ customers: [], total: 120 }))
+      .mockResolvedValueOnce(jsonResponse({ error: 'UNAUTHENTICATED' }, 401));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const listing = await api.listCustomers('');
+    expect(listing.total).toBe(120);
+    await expect(api.listShipments('expired-token')).rejects.toEqual(new ApiError(401, 'UNAUTHENTICATED'));
+  });
+
+  it('ignores non-json error bodies and maps backend error codes', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Bad gateway', { status: 502 })));
+
+    await expect(api.cancelShipment('token', 's1', 'motivo válido')).rejects.toEqual(
+      new ApiError(502, 'REQUEST_FAILED'),
+    );
   });
 
   it('throws ApiError with backend code', async () => {

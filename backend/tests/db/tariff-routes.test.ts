@@ -65,7 +65,27 @@ describe('tariff routes', () => {
 
   it('lists active tariffs with boolean tax flag for operational roles', async () => {
     const { user, branchId } = await makeUser('CAJERO');
-    const code = `T${suffix().slice(0, 8).toUpperCase()}`;
+    const admin = await makeUser('ADMIN');
+    const unique = suffix().slice(0, 8).toUpperCase();
+    const code = `T${unique}`;
+    const inactiveCode = `A${unique}`;
+    const inactive = await prisma.tariff.create({
+      data: {
+        code: inactiveCode,
+        name: 'Tarifa inactiva',
+        modality: 'AIR',
+        currency: 'USD',
+        weightUnit: 'LB',
+        ratePerLb: '9.00',
+        minWeight: '0',
+        roundUpWeight: false,
+        isTaxable: false,
+        taxRate: '0.1500',
+        specialArticleFee: '0.00',
+        isActive: false,
+      },
+    });
+    created.tariffIds.push(inactive.id);
     const tariff = await prisma.tariff.create({
       data: {
         code,
@@ -102,6 +122,15 @@ describe('tariff routes', () => {
     });
     expect(Array.isArray(response.body.tariffs)).toBe(true);
     expect(response.body.tariffs.every((item: { isActive: boolean }) => item.isActive)).toBe(true);
+    expect(response.body.tariffs.some((item: { id: string }) => item.id === inactive.id)).toBe(false);
+    const codes = response.body.tariffs.map((item: { code: string }) => item.code);
+    expect(codes).toEqual([...codes].sort());
     expect('taxExempt' in found).toBe(false);
+
+    const adminResponse = await request(app)
+      .get('/api/v1/tariffs')
+      .set('Authorization', tokenFor(admin.user, admin.branchId));
+    expect(adminResponse.status).toBe(200);
+    expect(adminResponse.body.tariffs.some((item: { id: string }) => item.id === tariff.id)).toBe(true);
   });
 });

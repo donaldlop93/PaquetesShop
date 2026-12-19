@@ -409,6 +409,8 @@ export async function listShipments(
       { trackingCode: { contains: term, mode: 'insensitive' } },
       { description: { contains: term, mode: 'insensitive' } },
       { carrierTracking: { contains: term, mode: 'insensitive' } },
+      { cargotrackRef: { contains: term, mode: 'insensitive' } },
+      { warehouseReceipt: { number: { contains: term, mode: 'insensitive' } } },
       { customer: { fullName: { contains: term, mode: 'insensitive' } } },
       { customer: { phone: { contains: term.replace(/\D+/g, '') } } },
     ];

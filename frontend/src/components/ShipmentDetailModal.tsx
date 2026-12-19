@@ -20,6 +20,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   SHIPMENT_NOT_CANCELLABLE: 'La guía está en una etapa que no permite anulación directa.',
   CANCEL_PAID_REQUIRES_REFUND: 'La guía tiene pagos aplicados. Debe procesarse reembolso o nota de crédito.',
   VALIDATION_ERROR: 'El motivo de anulación debe tener entre 5 y 300 caracteres.',
+  FORBIDDEN: 'Tu rol no permite anular guías.',
   ROLE_FORBIDDEN: 'Tu rol no permite anular guías.',
   BRANCH_FORBIDDEN: 'No tienes acceso a la sucursal de esta guía.',
 };
@@ -210,7 +211,12 @@ export function ShipmentDetailModal({
             </div>
             <div className="quote-line">
               <span>Descuento ({shipment.discountPercent}%)</span>
-              <strong className="tabular">-{formatMoney(shipment.discountAmountNio, 'NIO')}</strong>
+              <strong className="tabular">
+                -{formatMoney(
+                  shipment.currency === 'USD' ? shipment.discountAmountUsd : shipment.discountAmountNio,
+                  shipment.currency,
+                )}
+              </strong>
             </div>
             <div className="quote-line">
               <span>IVA</span>

@@ -297,7 +297,7 @@ export const api = {
   listBranches(token: string): Promise<{ branches: Branch[] }> {
     return request('/api/v1/branches', { method: 'GET' }, token);
   },
-  listCustomers(token: string, search?: string): Promise<{ customers: Customer[] }> {
+  listCustomers(token: string, search?: string): Promise<{ customers: Customer[]; total: number }> {
     const query = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
     return request(`/api/v1/customers${query}`, { method: 'GET' }, token);
   },

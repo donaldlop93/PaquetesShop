@@ -42,6 +42,12 @@ export function formatMoney(value: string | number | null | undefined, currency:
   })}`;
 }
 
+export function formatTaxPercent(value: string | number | null | undefined): string {
+  const numeric = Number(value ?? 0);
+  const safe = Number.isFinite(numeric) ? numeric : 0;
+  return `${new Intl.NumberFormat('es-NI', { maximumFractionDigits: 2 }).format(safe * 100)}%`;
+}
+
 export function formatDate(value: string | null | undefined): string {
   if (!value) return '—';
   const date = new Date(value);

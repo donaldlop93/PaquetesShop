@@ -5,6 +5,7 @@ import {
   describeError,
   formatDate,
   formatMoney,
+  formatTaxPercent,
   shipmentStatusLabel,
   statusTone,
 } from './format';
@@ -14,6 +15,11 @@ describe('presentation helpers', () => {
     expect(formatMoney('1234.5', 'NIO')).toBe('C$ 1,234.50');
     expect(formatMoney('6.5', 'USD')).toBe('US$ 6.50');
     expect(formatMoney(null, 'NIO')).toBe('C$ 0.00');
+  });
+
+  it('formats fractional tax rates as percentages', () => {
+    expect(formatTaxPercent('0.1500')).toBe('15%');
+    expect(formatTaxPercent('0')).toBe('0%');
   });
 
   it('formats calendar dates deterministically in Spanish', () => {

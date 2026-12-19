@@ -125,14 +125,6 @@ export async function upsertCustomer(
         data.optInSource = 'MOSTRADOR';
         changed.push('whatsappOptIn');
       }
-      if (input.creditEnabled !== undefined && input.creditEnabled !== existing.creditEnabled) {
-        data.creditEnabled = input.creditEnabled;
-        changed.push('creditEnabled');
-      }
-      if (creditLimit !== undefined && creditLimit !== existing.creditLimitNio.toFixed(2)) {
-        data.creditLimitNio = creditLimit;
-        changed.push('creditLimitNio');
-      }
       if (!changed.length) return { customer: existing, created: false };
       const customer = await tx.customer.update({ where: { id: existing.id }, data });
       await writeAuditLog(tx, {
@@ -191,25 +183,33 @@ export async function getCustomer(prisma: PrismaClient, id: string): Promise<Cus
   return customer;
 }
 
-export async function listCustomers(prisma: PrismaClient, search?: string): Promise<Customer[]> {
+export async function listCustomers(
+  prisma: PrismaClient,
+  search?: string,
+): Promise<{ customers: Customer[]; total: number }> {
   const term = search?.trim();
-  if (!term) {
-    return prisma.customer.findMany({ orderBy: { code: 'asc' }, take: 50 });
+  const where: Prisma.CustomerWhereInput = {};
+  if (term) {
+    const digits = term.replace(/\D+/g, '');
+    const phoneTerm = /^\d{8}$/.test(digits) ? `505${digits}` : digits.length >= 3 ? digits : null;
+    const conditions: Prisma.CustomerWhereInput[] = [
+      { code: { contains: term, mode: 'insensitive' } },
+      { fullName: { contains: term, mode: 'insensitive' } },
+      { fiscalName: { contains: term, mode: 'insensitive' } },
+      { nationalIdOrRuc: { contains: term, mode: 'insensitive' } },
+    ];
+    if (phoneTerm) conditions.push({ phone: { contains: phoneTerm } });
+    where.OR = conditions;
   }
-  const digits = term.replace(/\D+/g, '');
-  const phoneTerm = /^\d{8}$/.test(digits) ? `505${digits}` : digits.length >= 3 ? digits : null;
-  const conditions: Prisma.CustomerWhereInput[] = [
-    { code: { contains: term, mode: 'insensitive' } },
-    { fullName: { contains: term, mode: 'insensitive' } },
-    { fiscalName: { contains: term, mode: 'insensitive' } },
-    { nationalIdOrRuc: { contains: term, mode: 'insensitive' } },
-  ];
-  if (phoneTerm) conditions.push({ phone: { contains: phoneTerm } });
-  return prisma.customer.findMany({
-    where: { OR: conditions },
-    orderBy: { code: 'asc' },
-    take: 50,
-  });
+  const [customers, total] = await Promise.all([
+    prisma.customer.findMany({
+      where,
+      orderBy: { code: 'asc' },
+      take: 50,
+    }),
+    prisma.customer.count({ where }),
+  ]);
+  return { customers, total };
 }
 
 export async function updateCustomer(

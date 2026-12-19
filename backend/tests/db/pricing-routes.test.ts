@@ -120,6 +120,17 @@ describe('POST /api/v1/shipments/quote', () => {
     }
   });
 
+  it('accepts exact weights below one pound', async () => {
+    const tariff = await makeTariff();
+    const { user, branchId } = await makeUser('subpound', 'CAJERO');
+    const response = await request(app)
+      .post('/api/v1/shipments/quote')
+      .set('Authorization', tokenFor(user, branchId))
+      .send({ tariffId: tariff.id, weightLb: '0.5' });
+    expect(response.status).toBe(200);
+    expect(response.body.quote).toMatchObject({ weightLb: '0.5000', freightUsd: '3.25', totalUsd: '3.25' });
+  });
+
   it('quotes for CAJERO, OPERADOR_BODEGA and ADMIN with exact weight and stale rate alert', async () => {
     const tariff = await makeTariff();
     for (const role of ['CAJERO', 'OPERADOR_BODEGA', 'ADMIN'] as const) {

@@ -15,6 +15,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   VALIDATION_ERROR: 'Revisa los campos del formulario.',
   CREDIT_FIELDS_FORBIDDEN: 'Solo un administrador puede modificar el crédito del cliente.',
   CUSTOMER_NOT_FOUND: 'El cliente ya no existe. Actualiza la lista.',
+  PHONE_CONFLICT: 'Ese teléfono ya está registrado para otro cliente.',
+  INVALID_CREDIT_LIMIT: 'El cupo de crédito no es un monto válido.',
+  FORBIDDEN: 'Tu rol no permite esta acción.',
   ROLE_FORBIDDEN: 'Tu rol no permite esta acción.',
   TOO_MANY_REQUESTS: 'Demasiadas solicitudes. Espera un momento.',
 };
@@ -37,6 +40,7 @@ export function CustomersView({
   onUnauthorized: () => void;
 }) {
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [total, setTotal] = useState(0);
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -53,6 +57,7 @@ export function CustomersView({
       try {
         const result = await api.listCustomers(token, term);
         setCustomers(result.customers);
+        setTotal(result.total);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
           onUnauthorized();
@@ -80,7 +85,7 @@ export function CustomersView({
     setNotice(
       created
         ? `Cliente ${customer.fullName} registrado con código ${customer.code}.`
-        : `Cliente ${customer.fullName} actualizado correctamente.`,
+        : `El teléfono ya existía: se reutilizó el cliente ${customer.fullName} (${customer.code}) y solo se completaron datos vacíos.`,
     );
     window.setTimeout(() => setNotice(null), 4000);
     void loadCustomers(appliedSearch);
@@ -244,8 +249,11 @@ export function CustomersView({
             </div>
             <footer className="table-footer">
               <span>
-                {customers.length} {customers.length === 1 ? 'cliente' : 'clientes'}
-                {appliedSearch ? ' encontrados' : ' en total'}
+                {appliedSearch
+                  ? `${customers.length} de ${total} ${total === 1 ? 'cliente encontrado' : 'clientes encontrados'}`
+                  : total > customers.length
+                    ? `Mostrando ${customers.length} de ${total} clientes (refina la búsqueda para ver más)`
+                    : `${total} ${total === 1 ? 'cliente' : 'clientes'} en total`}
               </span>
             </footer>
           </>

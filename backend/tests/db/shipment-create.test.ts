@@ -259,6 +259,15 @@ describe('POST /api/v1/shipments', () => {
     expect(second.body.shipment.warehouseReceipt.pieces).toBe(3);
     const stored = await prisma.warehouseReceipt.findUniqueOrThrow({ where: { id: wrId }, include: { shipments: true } });
     expect(stored.shipments).toHaveLength(2);
+
+    const searchByWr = await request(app)
+      .get('/api/v1/shipments')
+      .query({ branchId: branch.id, search: wrNumber })
+      .set('Authorization', auth);
+    expect(searchByWr.status).toBe(200);
+    expect(searchByWr.body.shipments.map((item: { id: string }) => item.id).sort()).toEqual(
+      [first.body.shipment.id, second.body.shipment.id].sort(),
+    );
   });
 
   it('enforces branch access and rejects legacy tax fields and invalid references', async () => {

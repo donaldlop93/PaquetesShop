@@ -63,8 +63,8 @@ export function createCustomerRouter(deps: AppLocals): Router {
     requireRole('ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'),
     asyncHandler(async (req, res) => {
       const search = typeof req.query.search === 'string' ? req.query.search : undefined;
-      const customers = await listCustomers(deps.prisma, search);
-      res.status(200).json({ customers: customers.map(serializeCustomer) });
+      const result = await listCustomers(deps.prisma, search);
+      res.status(200).json({ customers: result.customers.map(serializeCustomer), total: result.total });
     }),
   );
 

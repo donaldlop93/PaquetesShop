@@ -48,7 +48,7 @@ export function DashboardView({
         if (!active) return;
         setShipments(shipmentResult.shipments);
         setShipmentTotal(shipmentResult.pagination.total);
-        setCustomerCount(customerResult.customers.length);
+        setCustomerCount(customerResult.total);
         setTariffCount(tariffResult.tariffs.length);
       })
       .catch((err: unknown) => {

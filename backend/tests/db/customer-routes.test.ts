@@ -164,6 +164,14 @@ describe('customer routes', () => {
     const id = createdByAdmin.body.customer.id as string;
     created.customerIds.push(id);
 
+    const reused = await request(app)
+      .post('/api/v1/customers')
+      .set('Authorization', tokenFor(admin.user, admin.branchId))
+      .send({ ...base, fullName: `Otro nombre ${suffix()}`, creditEnabled: false, creditLimitNio: '0' });
+    expect(reused.status).toBe(200);
+    expect(reused.body.created).toBe(false);
+    expect(reused.body.customer).toMatchObject({ creditEnabled: true, creditLimitNio: '1500.50' });
+
     const patchForbidden = await request(app)
       .patch(`/api/v1/customers/${id}`)
       .set('Authorization', tokenFor(cajero.user, cajero.branchId))

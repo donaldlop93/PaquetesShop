@@ -1,6 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError, type Customer, type Shipment, type ShipmentQuote, type Tariff } from '../api';
-import { describeError, formatMoney, MODALITY_LABELS, PAYMENT_MODE_LABELS } from '../lib/format';
+import {
+  describeError,
+  formatMoney,
+  formatTaxPercent,
+  MODALITY_LABELS,
+  PAYMENT_MODE_LABELS,
+} from '../lib/format';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
 
@@ -15,6 +21,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   IDEMPOTENCY_CONFLICT: 'La solicitud cambió después de enviarse. Cierra el formulario e intenta de nuevo.',
   BRANCH_FORBIDDEN: 'No tienes acceso a la sucursal activa.',
   INVALID_DISCOUNT_RULE: 'Hay una regla de descuento inválida configurada para esta tarifa o cliente.',
+  FORBIDDEN: 'Tu rol no permite crear guías.',
   ROLE_FORBIDDEN: 'Tu rol no permite crear guías.',
   TOO_MANY_REQUESTS: 'Demasiadas solicitudes. Espera un momento.',
 };
@@ -48,6 +55,9 @@ export function ShipmentFormModal({
 }: ShipmentFormModalProps) {
   const [idempotencyKey] = useState(newIdempotencyKey);
   const [customerId, setCustomerId] = useState('');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [customerOptions, setCustomerOptions] = useState<Customer[]>(customers);
+  const [customerCatalogError, setCustomerCatalogError] = useState<string | null>(null);
   const [tariffId, setTariffId] = useState(tariffs[0]?.id ?? '');
   const [weightLb, setWeightLb] = useState('1.0000');
   const [isSpecialArticle, setIsSpecialArticle] = useState(false);
@@ -66,16 +76,58 @@ export function ShipmentFormModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const quoteRequestId = useRef(0);
   const selectedTariff = tariffs.find((tariff) => tariff.id === tariffId);
-  const selectedCustomer = customers.find((customer) => customer.id === customerId);
+  const selectedCustomer =
+    customers.find((customer) => customer.id === customerId) ??
+    customerOptions.find((customer) => customer.id === customerId);
+  const selectableCustomers = useMemo(() => {
+    const byId = new Map(customerOptions.map((customer) => [customer.id, customer]));
+    for (const customer of customers) if (!byId.has(customer.id)) byId.set(customer.id, customer);
+    if (selectedCustomer) byId.set(selectedCustomer.id, selectedCustomer);
+    return [...byId.values()];
+  }, [customers, customerOptions, selectedCustomer]);
 
   useEffect(() => {
     setQuote(null);
+    setQuoting(false);
+    quoteRequestId.current += 1;
   }, [customerId, tariffId, weightLb, isSpecialArticle]);
 
   useEffect(() => {
     if (!tariffId && tariffs.length > 0) setTariffId(tariffs[0].id);
   }, [tariffId, tariffs]);
+
+  useEffect(() => {
+    const term = customerSearch.trim();
+    if (!term) {
+      setCustomerOptions(customers);
+      setCustomerCatalogError(null);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      api
+        .listCustomers(token, term)
+        .then((result) => {
+          if (!active) return;
+          setCustomerOptions(result.customers);
+          setCustomerCatalogError(null);
+        })
+        .catch((err: unknown) => {
+          if (!active) return;
+          if (err instanceof ApiError && err.status === 401) {
+            onUnauthorized();
+            return;
+          }
+          setCustomerCatalogError('No se pudo buscar clientes. Intenta de nuevo.');
+        });
+    }, 250);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [customerSearch, customers, token, onUnauthorized]);
 
   async function handleQuote() {
     setError(null);
@@ -83,6 +135,7 @@ export function ShipmentFormModal({
       setError('Selecciona una tarifa.');
       return;
     }
+    const requestId = ++quoteRequestId.current;
     setQuoting(true);
     try {
       const result = await api.quoteShipment(token, {
@@ -91,16 +144,18 @@ export function ShipmentFormModal({
         customerId: customerId || null,
         isSpecialArticle,
       });
+      if (requestId !== quoteRequestId.current) return;
       setQuote(result.quote);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();
         return;
       }
+      if (requestId !== quoteRequestId.current) return;
       setQuote(null);
       setError(describeError(err, ERROR_MESSAGES, 'No se pudo calcular la cotización.'));
     } finally {
-      setQuoting(false);
+      if (requestId === quoteRequestId.current) setQuoting(false);
     }
   }
 
@@ -180,19 +235,28 @@ export function ShipmentFormModal({
             <h3>Cliente y ruta</h3>
             <div className="form-grid two">
               <div className="field">
-                <label htmlFor="shipment-customer">Cliente</label>
+                <label htmlFor="shipment-customer-search">Cliente</label>
+                <input
+                  id="shipment-customer-search"
+                  type="search"
+                  value={customerSearch}
+                  onChange={(event) => setCustomerSearch(event.target.value)}
+                  placeholder="Buscar cliente por nombre, teléfono o código…"
+                  aria-label="Buscar cliente"
+                />
                 <select
                   id="shipment-customer"
                   value={customerId}
                   onChange={(event) => setCustomerId(event.target.value)}
                 >
                   <option value="">Público general (sin cliente registrado)</option>
-                  {customers.map((customer) => (
+                  {selectableCustomers.map((customer) => (
                     <option key={customer.id} value={customer.id}>
                       {customer.fullName} · {customer.code}
                     </option>
                   ))}
                 </select>
+                {customerCatalogError && <span className="field-hint text-warn">{customerCatalogError}</span>}
                 {selectedCustomer && (
                   <span className="field-hint">
                     {selectedCustomer.phone}
@@ -220,7 +284,7 @@ export function ShipmentFormModal({
                 </select>
                 {selectedTariff && (
                   <span className="field-hint">
-                    IVA {selectedTariff.isTaxable ? `incluido (${selectedTariff.taxRate})` : 'no aplica'} · recargo
+                    IVA {selectedTariff.isTaxable ? `incluido (${formatTaxPercent(selectedTariff.taxRate)})` : 'no aplica'} · recargo
                     especial {formatMoney(selectedTariff.specialArticleFee, selectedTariff.currency)}
                   </span>
                 )}
@@ -430,7 +494,9 @@ export function ShipmentFormModal({
                 <strong className="tabular">{formatMoney(quote.subtotalOriginal, quote.currency)}</strong>
               </div>
               <div className="quote-line">
-                <span>IVA {quote.tariff.isTaxable ? `(${quote.tariff.taxRate})` : '(no aplica)'}</span>
+                <span>
+                  IVA {quote.tariff.isTaxable ? `(${formatTaxPercent(quote.tariff.taxRate)})` : '(no aplica)'}
+                </span>
                 <strong className="tabular">{formatMoney(quote.taxOriginal, quote.currency)}</strong>
               </div>
               <div className="quote-line total">

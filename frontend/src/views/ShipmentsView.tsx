@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   api,
   ApiError,
@@ -40,6 +40,7 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
   const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 20, total: 0, pages: 1 });
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [tariffs, setTariffs] = useState<Tariff[]>([]);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -58,8 +59,10 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
     () => new Map(customers.map((customer) => [customer.id, customer.fullName])),
     [customers],
   );
+  const shipmentsRequestId = useRef(0);
 
   const loadShipments = useCallback(async () => {
+    const requestId = ++shipmentsRequestId.current;
     setLoading(true);
     setError(null);
     try {
@@ -70,16 +73,18 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
         page,
         limit: 20,
       });
+      if (requestId !== shipmentsRequestId.current) return;
       setShipments(result.shipments);
       setPagination(result.pagination);
     } catch (err) {
+      if (requestId !== shipmentsRequestId.current) return;
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();
         return;
       }
       setError(describeError(err, ERROR_MESSAGES, 'No se pudieron cargar las guías.'));
     } finally {
-      setLoading(false);
+      if (requestId === shipmentsRequestId.current) setLoading(false);
     }
   }, [token, branchId, appliedSearch, status, page, onUnauthorized]);
 
@@ -93,6 +98,7 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
 
   useEffect(() => {
     let active = true;
+    setCatalogError(null);
     Promise.all([api.listCustomers(token), api.listTariffs(token)])
       .then(([customerResult, tariffResult]) => {
         if (!active) return;
@@ -101,7 +107,11 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
       })
       .catch((err: unknown) => {
         if (!active) return;
-        if (err instanceof ApiError && err.status === 401) onUnauthorized();
+        if (err instanceof ApiError && err.status === 401) {
+          onUnauthorized();
+          return;
+        }
+        setCatalogError('No se pudieron cargar clientes o tarifas para el formulario. Recarga la página.');
       });
     return () => {
       active = false;
@@ -149,6 +159,12 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
           {notice}
         </p>
       )}
+      {catalogError && (
+        <p className="alert alert-warning" role="alert">
+          <Icon name="alert" size={16} />
+          {catalogError}
+        </p>
+      )}
       {error && (
         <p className="alert alert-error" role="alert">
           <Icon name="alert" size={16} />
@@ -179,6 +195,7 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
                 onClick={() => {
                   setSearch('');
                   setAppliedSearch('');
+                  setPage(1);
                 }}
               >
                 Limpiar
@@ -361,8 +378,12 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
           token={token}
           branchId={branchId}
           onClose={() => setShowImport(false)}
-          onImported={() => {
-            flash('Manifiesto importado. Las guías y conciliaciones se actualizaron.');
+          onImported={(result) => {
+            flash(
+              result.summary.errores > 0
+                ? `Manifiesto procesado con ${result.summary.errores} errores. Revisa el detalle por fila.`
+                : 'Manifiesto importado. Las guías y conciliaciones se actualizaron.',
+            );
             void loadShipments();
           }}
           onUnauthorized={onUnauthorized}

@@ -8,7 +8,7 @@ import { CustomersView } from './views/CustomersView';
 import { DashboardView } from './views/DashboardView';
 import { ShipmentsView } from './views/ShipmentsView';
 
-type ViewId = 'dashboard' | 'customers' | 'shipments' | 'cash' | 'payments' | 'accounting' | 'settings';
+type ViewId = 'dashboard' | 'customers' | 'shipments' | 'deliveries' | 'cash' | 'payments' | 'accounting' | 'settings';
 
 interface NavItem {
   id: ViewId;
@@ -18,9 +18,10 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'dashboard', label: 'Panel', icon: 'dashboard', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR', 'REPARTIDOR'] },
+  { id: 'dashboard', label: 'Panel', icon: 'dashboard', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'] },
   { id: 'customers', label: 'Clientes', icon: 'users', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'] },
   { id: 'shipments', label: 'Guías', icon: 'package', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'] },
+  { id: 'deliveries', label: 'Entregas', icon: 'truck', roles: ['REPARTIDOR'] },
   { id: 'cash', label: 'Caja', icon: 'cash', roles: ['ADMIN', 'CAJERO'] },
   { id: 'payments', label: 'Pagos', icon: 'receipt', roles: ['ADMIN', 'CAJERO'] },
   { id: 'accounting', label: 'Contabilidad', icon: 'chart', roles: ['ADMIN', 'CONTADOR'] },
@@ -31,13 +32,28 @@ const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   dashboard: { title: 'Panel', subtitle: 'Resumen operativo de la sucursal' },
   customers: { title: 'Clientes', subtitle: 'Cartera global y datos de contacto' },
   shipments: { title: 'Guías', subtitle: 'Registro y seguimiento de paquetes' },
+  deliveries: { title: 'Entregas', subtitle: 'Rutas, entregas y cobros en calle' },
   cash: { title: 'Caja', subtitle: 'Sesiones, arqueo ciego y gastos' },
   payments: { title: 'Pagos', subtitle: 'Cobros mixtos, crédito y recibos' },
   accounting: { title: 'Contabilidad', subtitle: 'Asientos, tasas y reportes' },
   settings: { title: 'Configuración', subtitle: 'Sucursales, usuarios y reglas' },
 };
 
-const COMING_SOON: Record<'cash' | 'payments' | 'accounting' | 'settings', { icon: IconName; title: string; description: string; features: string[] }> = {
+const COMING_SOON: Record<
+  'deliveries' | 'cash' | 'payments' | 'accounting' | 'settings',
+  { icon: IconName; title: string; description: string; features: string[] }
+> = {
+  deliveries: {
+    icon: 'truck',
+    title: 'Entregas',
+    description: 'Ruta de reparto por sucursal con cobro en calle, intentos y sincronización offline.',
+    features: [
+      'Rutas asignadas en orden de parada',
+      'Dos intentos de entrega incluidos',
+      'Cobro offline con efectivo o prepago',
+      'Cierre de ruta conciliado con caja',
+    ],
+  },
   cash: {
     icon: 'cash',
     title: 'Caja',
@@ -94,7 +110,7 @@ export function App() {
     setSession(next);
     const main = next.branches.find((branch) => branch.isMain) ?? next.branches[0];
     setActiveBranchId(main?.id ?? '');
-    setView('dashboard');
+    setView(next.user.role === 'REPARTIDOR' ? 'deliveries' : 'dashboard');
   };
 
   const handleUnauthorized = useCallback(() => {
@@ -151,7 +167,7 @@ export function App() {
             >
               <Icon name={item.icon} size={19} />
               <span>{item.label}</span>
-              {['cash', 'payments', 'accounting', 'settings'].includes(item.id) && (
+              {['deliveries', 'cash', 'payments', 'accounting', 'settings'].includes(item.id) && (
                 <span className="nav-soon">Pronto</span>
               )}
             </button>

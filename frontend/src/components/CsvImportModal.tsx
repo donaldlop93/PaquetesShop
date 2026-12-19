@@ -13,6 +13,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   PAYLOAD_TOO_LARGE: 'El archivo es demasiado grande para enviarlo en una sola solicitud.',
   VALIDATION_ERROR: 'El CSV o la sucursal no son válidos.',
   BRANCH_FORBIDDEN: 'No tienes acceso a la sucursal activa.',
+  FORBIDDEN: 'Tu rol no permite importar manifiestos.',
   ROLE_FORBIDDEN: 'Tu rol no permite importar manifiestos.',
   TOO_MANY_REQUESTS: 'Demasiadas solicitudes. Espera un momento.',
 };
@@ -31,7 +32,7 @@ interface CsvImportModalProps {
   token: string;
   branchId: string;
   onClose: () => void;
-  onImported: () => void;
+  onImported: (result: ImportResult) => void;
   onUnauthorized: () => void;
 }
 
@@ -67,7 +68,9 @@ export function CsvImportModal({
     try {
       const response = await api.importCargotrackCsv(token, { csv, branchId, dryRun });
       setResult(response);
-      if (!dryRun) onImported();
+      if (!dryRun && response.summary.total > 0 && response.summary.errores < response.summary.total) {
+        onImported(response);
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();

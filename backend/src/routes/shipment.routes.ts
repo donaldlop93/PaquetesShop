@@ -15,15 +15,16 @@ import {
 } from '../services/shipment.service.js';
 import { transitionShipmentStatus } from '../services/shipment-status.service.js';
 
-const decimalField = (maxDecimals: number) =>
+const nonNegativeDecimalField = (maxDecimals: number) =>
   z
     .union([z.string(), z.number().finite()])
     .transform((value) => String(value).trim())
-    .pipe(
-      z.string().regex(
-        new RegExp(`^(?:0*[1-9]\\d*)(?:\\.\\d{1,${maxDecimals}})?$`),
-      ),
-    );
+    .pipe(z.string().regex(new RegExp(`^(?:0|[1-9]\\d*)(?:\\.\\d{1,${maxDecimals}})?$`)));
+
+const decimalField = (maxDecimals: number) =>
+  nonNegativeDecimalField(maxDecimals).refine((value) => Number(value) > 0, {
+    message: 'Must be greater than zero',
+  });
 
 const quoteSchema = z
   .object({
@@ -48,7 +49,7 @@ const warehouseReceiptSchema = z
   .object({
     number: z.string().trim().min(3).max(40).regex(/^[A-Za-z0-9-]+$/),
     pieces: z.number().int().min(1).max(99999),
-    grossWeightLb: decimalField(4),
+    grossWeightLb: nonNegativeDecimalField(4),
     notes: z.string().trim().max(300).nullable().optional(),
   })
   .strict();
