@@ -3,13 +3,21 @@ import { parseEnv } from '../src/config/env';
 
 describe('parseEnv', () => {
   it('usa defaults de desarrollo y puerto 3000', () => {
-    expect(parseEnv({})).toEqual({ NODE_ENV: 'development', PORT: 3000 });
+    expect(parseEnv({})).toEqual({ NODE_ENV: 'development', PORT: 3000, JWT_EXPIRES_IN: '8h' });
   });
 
   it('acepta NODE_ENV y PORT válidos', () => {
-    expect(parseEnv({ NODE_ENV: 'production', PORT: '8080' })).toEqual({
+    expect(
+      parseEnv({
+        NODE_ENV: 'production',
+        PORT: '8080',
+        JWT_SECRET: 'test-secret-0123456789-0123456789-0123456789',
+      }),
+    ).toEqual({
       NODE_ENV: 'production',
       PORT: 8080,
+      JWT_SECRET: 'test-secret-0123456789-0123456789-0123456789',
+      JWT_EXPIRES_IN: '8h',
     });
   });
 

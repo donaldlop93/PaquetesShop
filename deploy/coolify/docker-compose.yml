@@ -33,6 +33,7 @@ services:
       BRAND_NAME: ${BRAND_NAME:-Paquetes Jinotega}
       DATABASE_URL: postgresql://${POSTGRES_USER:-erp_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-paqueteria_erp}?connection_limit=15&pool_timeout=20
       JWT_SECRET: ${JWT_SECRET}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-8h}
       BASE_CURRENCY: ${BASE_CURRENCY:-NIO}
       PORT: ${PORT:-3000}
       UPLOAD_DIR: ${UPLOAD_DIR:-/app/uploads}
