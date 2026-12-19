@@ -248,6 +248,7 @@ model Branch {
   customerLedgerEntries CustomerLedgerEntry[]
   payables          Payable[]
   uploadedFiles     UploadedFile[]
+  payablePayments   PayablePayment[]
 
   @@index([active])
 }
@@ -274,6 +275,7 @@ model User {
   paymentsReceived Payment[]              @relation("PaymentReceivedBy")
   resolvedOverages CashOverage[]          @relation("CashOverageResolvedBy")
   uploadedFiles   UploadedFile[]          @relation("UploadedFileUploader")
+  payablePaymentsCreated PayablePayment[]  @relation("PayablePaymentCreatedBy")
 }
 
 model UploadedFile {
@@ -850,6 +852,7 @@ model CashRegisterSession {
   employeeReceivables EmployeeReceivable[]
   settledEmployeeReceivables EmployeeReceivable[] @relation("SettlementCashSession")
   deliveryRuns     DeliveryRun[]     @relation("SettledDeliveryRuns")
+  payablePayments  PayablePayment[]
 
   @@index([branchId, status])
   @@index([cashierUserId])
@@ -985,9 +988,75 @@ model Payable {
   journalEntryId String?
   createdAt      DateTime @default(now())
 
+  installments    PayableInstallment[]
+  payments        PayablePayment[]
+  businessExpense BusinessExpense?
+
   @@unique([supplierId, invoiceNumber])
   @@index([branchId])
   @@index([dueDate])
+}
+
+model PayableInstallment {
+  id                String   @id @default(cuid())
+  payableId         String
+  payable           Payable  @relation(fields: [payableId], references: [id])
+  installmentNumber Int
+  dueDate           DateTime @db.Date
+  amountOriginal    Decimal  @db.Decimal(14, 2)
+  amountBaseNio     Decimal  @db.Decimal(14, 2)
+  paidOriginal      Decimal  @default(0) @db.Decimal(14, 2)
+  paidBaseNio       Decimal  @default(0) @db.Decimal(14, 2)
+  createdAt         DateTime @default(now())
+
+  allocations       PayablePaymentAllocation[]
+
+  @@unique([payableId, installmentNumber])
+  @@index([dueDate])
+}
+
+model PayablePayment {
+  id                String   @id @default(cuid())
+  payableId         String
+  payable           Payable  @relation(fields: [payableId], references: [id])
+  branchId          String
+  branch            Branch   @relation(fields: [branchId], references: [id])
+  cashSessionId     String?
+  cashSession       CashRegisterSession? @relation(fields: [cashSessionId], references: [id])
+  idempotencyKey    String   @unique
+  paymentDate       DateTime @db.Date
+  paymentAcctCode   String
+  currency          Currency
+  exchangeRate      Decimal  @db.Decimal(12, 4)
+  amountOriginal    Decimal  @db.Decimal(14, 2)
+  amountBaseNio     Decimal  @db.Decimal(14, 2)
+  principalBaseNio  Decimal  @db.Decimal(14, 2)
+  fxGainBaseNio     Decimal  @default(0) @db.Decimal(14, 2)
+  fxLossBaseNio     Decimal  @default(0) @db.Decimal(14, 2)
+  reference         String?
+  journalEntryId    String?
+  createdById       String
+  createdBy         User     @relation("PayablePaymentCreatedBy", fields: [createdById], references: [id])
+  createdAt         DateTime @default(now())
+
+  allocations       PayablePaymentAllocation[]
+
+  @@index([payableId])
+  @@index([branchId])
+  @@index([cashSessionId])
+}
+
+model PayablePaymentAllocation {
+  id             String   @id @default(cuid())
+  paymentId      String
+  payment        PayablePayment @relation(fields: [paymentId], references: [id])
+  installmentId  String
+  installment    PayableInstallment @relation(fields: [installmentId], references: [id])
+  amountOriginal Decimal  @db.Decimal(14, 2)
+  amountBaseNio  Decimal  @db.Decimal(14, 2)
+
+  @@index([paymentId])
+  @@index([installmentId])
 }
 
 model BusinessExpense {
@@ -1007,6 +1076,8 @@ model BusinessExpense {
   amountBaseNio   Decimal               @db.Decimal(14, 2)
   receiptImageUrl String?
   journalEntryId  String?
+  payableId       String?               @unique
+  payable         Payable?              @relation(fields: [payableId], references: [id])
   createdById     String
   createdAt       DateTime              @default(now())
 
