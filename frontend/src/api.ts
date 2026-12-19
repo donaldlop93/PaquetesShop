@@ -350,6 +350,79 @@ export interface CreatePaymentInput {
   creditExceptionReason?: string | null;
 }
 
+export interface ExchangeRate {
+  id: string;
+  rateDate: string;
+  officialRate: string;
+  buyRate: string;
+  sellRate: string;
+  source: string;
+  createdById: string | null;
+  createdAt: string;
+}
+
+export interface Account {
+  id: string;
+  code: string;
+  name: string;
+  type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE';
+  parentCode: string | null;
+  isPostable: boolean;
+  isActive: boolean;
+}
+
+export interface JournalLine {
+  id: string;
+  accountCode: string;
+  accountName: string;
+  employeeId: string | null;
+  currency: 'NIO' | 'USD';
+  amountOriginal: string;
+  exchangeRate: string;
+  debitBase: string;
+  creditBase: string;
+  memo: string | null;
+}
+
+export interface JournalEntry {
+  id: string;
+  entryNumber: string;
+  entryDate: string;
+  periodCode: string;
+  branchId: string;
+  sourceModule: string;
+  sourceId: string;
+  description: string;
+  status: 'POSTED' | 'REVERSED';
+  reversedByEntryId: string | null;
+  createdById: string;
+  createdAt: string;
+  lines: JournalLine[];
+}
+
+export interface JournalLineInput {
+  accountCode: string;
+  debitBase?: string;
+  creditBase?: string;
+  currency?: 'NIO' | 'USD';
+  amountOriginal?: string;
+  exchangeRate?: string;
+  memo?: string | null;
+}
+
+export interface JournalEntryInput {
+  entryDate: string;
+  branchId: string;
+  description: string;
+  lines: JournalLineInput[];
+}
+
+export interface JournalEntryListQuery {
+  branchId?: string;
+  page?: number;
+  limit?: number;
+}
+
 export interface PaymentListQuery {
   branchId?: string;
   customerId?: string;
@@ -528,6 +601,45 @@ export const api = {
   getCustomerLedger(token: string, customerId: string, branchId?: string): Promise<CustomerLedger> {
     const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
     return request(`/api/v1/customers/${encodeURIComponent(customerId)}/ledger${query}`, { method: 'GET' }, token);
+  },
+  getExchangeRateToday(token: string): Promise<{ exchangeRate: ExchangeRate; rateStaleAlert: boolean }> {
+    return request('/api/v1/exchange-rates/today', { method: 'GET' }, token);
+  },
+  listExchangeRates(token: string): Promise<{ exchangeRates: ExchangeRate[] }> {
+    return request('/api/v1/exchange-rates', { method: 'GET' }, token);
+  },
+  upsertExchangeRate(
+    token: string,
+    input: { rateDate: string; officialRate: string; buyRate: string; sellRate: string; source?: string },
+  ): Promise<{ exchangeRate: ExchangeRate }> {
+    return post('/api/v1/exchange-rates', token, input);
+  },
+  listAccounts(token: string): Promise<{ accounts: Account[] }> {
+    return request('/api/v1/accounts', { method: 'GET' }, token);
+  },
+  listJournalEntries(
+    token: string,
+    query: JournalEntryListQuery = {},
+  ): Promise<{ journalEntries: JournalEntry[]; pagination: Pagination }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== '') params.set(key, String(value));
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/journal-entries${suffix}`, { method: 'GET' }, token);
+  },
+  createJournalEntry(token: string, input: JournalEntryInput): Promise<{ journalEntry: JournalEntry }> {
+    return post('/api/v1/journal-entries', token, input);
+  },
+  getJournalEntry(token: string, id: string): Promise<{ journalEntry: JournalEntry }> {
+    return request(`/api/v1/journal-entries/${encodeURIComponent(id)}`, { method: 'GET' }, token);
+  },
+  reverseJournalEntry(
+    token: string,
+    id: string,
+    input: { entryDate?: string; description?: string } = {},
+  ): Promise<{ original: JournalEntry; reversal: JournalEntry }> {
+    return post(`/api/v1/journal-entries/${encodeURIComponent(id)}/reverse`, token, input);
   },
 };
 

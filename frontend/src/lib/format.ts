@@ -32,6 +32,42 @@ export const MODALITY_LABELS: Record<string, string> = {
   NATIONAL: 'Nacional',
 };
 
+export const ACCOUNT_TYPE_LABELS: Record<string, string> = {
+  ASSET: 'Activo',
+  LIABILITY: 'Pasivo',
+  EQUITY: 'Patrimonio',
+  REVENUE: 'Ingreso',
+  EXPENSE: 'Gasto',
+};
+
+export const JOURNAL_STATUS_LABELS: Record<string, string> = {
+  POSTED: 'Contabilizado',
+  REVERSED: 'Reversado',
+};
+
+export function accountTypeLabel(type: string): string {
+  return ACCOUNT_TYPE_LABELS[type] ?? type;
+}
+
+export function journalStatusLabel(status: string): string {
+  return JOURNAL_STATUS_LABELS[status] ?? status;
+}
+
+export function journalStatusTone(status: string): Tone {
+  return status === 'REVERSED' ? 'warning' : 'success';
+}
+
+export function nicaraguaTodayDateOnly(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Managua',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
 export function formatMoney(value: string | number | null | undefined, currency: string): string {
   const numeric = Number(value ?? 0);
   const safe = Number.isFinite(numeric) ? numeric : 0;

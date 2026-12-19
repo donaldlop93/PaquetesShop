@@ -3,6 +3,7 @@ import { type Branch, type LoginResponse } from './api';
 import { Icon, type IconName } from './components/Icon';
 import { ROLE_LABELS } from './lib/format';
 import { LoginPage } from './pages';
+import { AccountingView } from './views/AccountingView';
 import { CashView } from './views/CashView';
 import { ComingSoonView } from './views/ComingSoonView';
 import { CustomersView } from './views/CustomersView';
@@ -253,9 +254,15 @@ export function App() {
               onNavigateCash={() => navigate('cash')}
             />
           )}
-          {(view === 'deliveries' || view === 'accounting' || view === 'settings') && (
-            <ComingSoonView {...COMING_SOON[view]} />
+          {view === 'accounting' && (session.user.role === 'ADMIN' || session.user.role === 'CONTADOR') && (
+            <AccountingView
+              token={session.token}
+              branchId={activeBranchId}
+              branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
+              onUnauthorized={handleUnauthorized}
+            />
           )}
+          {(view === 'deliveries' || view === 'settings') && <ComingSoonView {...COMING_SOON[view]} />}
         </main>
       </div>
     </div>

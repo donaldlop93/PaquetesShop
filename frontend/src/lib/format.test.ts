@@ -8,6 +8,7 @@ import {
   formatTaxPercent,
   ledgerStatusLabel,
   ledgerStatusTone,
+  nicaraguaTodayDateOnly,
   shipmentStatusLabel,
   statusTone,
   tenderMethodLabel,
@@ -62,5 +63,10 @@ describe('presentation helpers', () => {
     expect(ledgerStatusLabel('PAID')).toBe('Pagada');
     expect(ledgerStatusTone('OVERDUE')).toBe('danger');
     expect(ledgerStatusTone('PAID')).toBe('success');
+  });
+
+  it('computes the Nicaragua calendar date from a UTC instant', () => {
+    expect(nicaraguaTodayDateOnly(new Date('2026-12-20T03:30:00.000Z'))).toBe('2026-12-19');
+    expect(nicaraguaTodayDateOnly(new Date('2026-12-20T07:00:00.000Z'))).toBe('2026-12-20');
   });
 });

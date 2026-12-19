@@ -9,7 +9,7 @@ interface DashboardViewProps {
   user: AuthUser;
   branchId: string;
   branches: Branch[];
-  onNavigate: (view: 'customers' | 'shipments' | 'cash' | 'payments') => void;
+  onNavigate: (view: 'customers' | 'shipments' | 'cash' | 'payments' | 'accounting') => void;
   onUnauthorized: () => void;
 }
 
@@ -35,6 +35,7 @@ export function DashboardView({
 
   const branch = branches.find((item) => item.id === branchId);
   const canOperateCash = user.role === 'ADMIN' || user.role === 'CAJERO';
+  const canViewAccounting = user.role === 'ADMIN' || user.role === 'CONTADOR';
 
   useEffect(() => {
     let active = true;
@@ -255,6 +256,18 @@ export function DashboardView({
                 <span>
                   <strong>Pagos</strong>
                   <small>Cobros mixtos, crédito CxC, cuentas por cobrar e historial.</small>
+                </span>
+                <Icon name="chevronRight" size={16} />
+              </button>
+            )}
+            {canViewAccounting && (
+              <button type="button" className="quick-action" onClick={() => onNavigate('accounting')}>
+                <span className="stat-icon tone-navy">
+                  <Icon name="chart" size={20} />
+                </span>
+                <span>
+                  <strong>Contabilidad</strong>
+                  <small>Tasa Soft-Guard, asientos manuales inmutables y catálogo NIIF.</small>
                 </span>
                 <Icon name="chevronRight" size={16} />
               </button>

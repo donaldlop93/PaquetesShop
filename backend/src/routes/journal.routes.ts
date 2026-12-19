@@ -39,6 +39,20 @@ const reverseSchema = z.object({
   description: z.string().trim().min(1).max(300).optional(),
 });
 
+const optionalQueryString = (max: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().min(1).max(max).optional(),
+  );
+
+const listSchema = z
+  .object({
+    branchId: optionalQueryString(64),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
+
 export function createJournalRouter(deps: AppLocals): Router {
   const router = Router();
   router.use(requireAuth(deps.prisma, deps.jwtSecret ?? ''));
@@ -68,6 +82,40 @@ export function createJournalRouter(deps: AppLocals): Router {
         ipAddress: req.ip,
       });
       res.status(201).json({ journalEntry: serializeJournalEntry(entry) });
+    }),
+  );
+
+  router.get(
+    '/',
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const query = parseBody(listSchema, req.query);
+      if (query.branchId) assertBranchAccess(req.auth, query.branchId);
+      const where =
+        query.branchId !== undefined
+          ? { branchId: query.branchId }
+          : req.auth.role === 'ADMIN'
+            ? {}
+            : { branchId: { in: req.auth.branchIds } };
+      const [entries, total] = await Promise.all([
+        deps.prisma.journalEntry.findMany({
+          where,
+          include: { lines: { include: { account: true } } },
+          orderBy: [{ entryDate: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+          skip: (query.page - 1) * query.limit,
+          take: query.limit,
+        }),
+        deps.prisma.journalEntry.count({ where }),
+      ]);
+      res.status(200).json({
+        journalEntries: entries.map(serializeJournalEntry),
+        pagination: {
+          page: query.page,
+          limit: query.limit,
+          total,
+          pages: Math.ceil(total / query.limit),
+        },
+      });
     }),
   );
 
