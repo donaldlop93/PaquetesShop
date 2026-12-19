@@ -63,23 +63,6 @@ async function assertActiveBranches(prisma: PrismaClient, branchIds: string[]): 
   return unique;
 }
 
-async function assertAdminInvariant(
-  prisma: PrismaClient,
-  existing: { id: string; role: UserRole; isActive: boolean },
-  nextRole: UserRole,
-  nextActive: boolean,
-): Promise<void> {
-  const wasActiveAdmin = existing.role === 'ADMIN' && existing.isActive;
-  const staysActiveAdmin = nextRole === 'ADMIN' && nextActive;
-  if (!wasActiveAdmin || staysActiveAdmin) return;
-  const otherActiveAdmins = await prisma.user.count({
-    where: { role: 'ADMIN', isActive: true, id: { not: existing.id } },
-  });
-  if (otherActiveAdmins === 0) {
-    throw new HttpError(422, 'LAST_ADMIN_REQUIRED');
-  }
-}
-
 export async function listUsers(prisma: PrismaClient) {
   const users = await prisma.user.findMany({ include: userInclude, orderBy: { fullName: 'asc' } });
   return users.map(serializeUser);
@@ -138,12 +121,22 @@ export async function updateUser(
 
   const nextRole = input.role ?? existing.role;
   const nextActive = input.isActive ?? existing.isActive;
-  await assertAdminInvariant(prisma, existing, nextRole, nextActive);
+  const removingActiveAdmin =
+    existing.role === 'ADMIN' && existing.isActive && !(nextRole === 'ADMIN' && nextActive);
 
   const branchIds = input.branchIds ? await assertActiveBranches(prisma, input.branchIds) : undefined;
 
   try {
     return await prisma.$transaction(async (tx) => {
+      if (removingActiveAdmin) {
+        await tx.$queryRaw`SELECT id FROM "User" WHERE role = 'ADMIN' AND "isActive" = true FOR UPDATE`;
+        const otherActiveAdmins = await tx.user.count({
+          where: { role: 'ADMIN', isActive: true, id: { not: existing.id } },
+        });
+        if (otherActiveAdmins === 0) {
+          throw new HttpError(422, 'LAST_ADMIN_REQUIRED');
+        }
+      }
       if (branchIds) {
         await tx.userBranch.deleteMany({ where: { userId: id } });
         await tx.userBranch.createMany({

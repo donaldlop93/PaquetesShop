@@ -49,7 +49,7 @@ export function requireAuth(prisma: PrismaClient, secret: string): RequestHandle
         userId: user.id,
         role: user.role,
         branchId: claims.branchId,
-        employeeId: user.employee?.id ?? claims.employeeId,
+        employeeId: user.employee?.id ?? null,
         branchIds,
       };
       req.auth = auth;

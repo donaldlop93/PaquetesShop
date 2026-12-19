@@ -87,7 +87,10 @@ export function createAuthRouter(deps: AppLocals): Router {
 
       const body = parseBody(loginSchema, req.body);
       const user = await findUser(deps.prisma, body.identifier);
-      const passwordOk = user ? await bcrypt.compare(body.password, user.passwordHash) : false;
+      const passwordOk = await bcrypt.compare(
+        body.password,
+        user?.passwordHash ?? '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
+      );
       if (!user || !user.isActive || !passwordOk) {
         throw new HttpError(401, 'CREDENTIALS_INVALID');
       }
