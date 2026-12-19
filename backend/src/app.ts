@@ -6,6 +6,7 @@ import { errorHandler } from './http/errors.js';
 import { createGlobalLimiter, createPublicLimiter } from './middleware/rateLimit.js';
 import { createPublicRouter } from './routes/public.routes.js';
 import { createWhatsappRouter } from './routes/whatsapp.routes.js';
+import { createCargotrackAccountWebhookRouter } from './routes/cargotrackAccountWebhook.routes.js';
 import type { WhatsappConfig } from './services/whatsapp.service.js';
 import { createAccountRouter } from './routes/account.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
@@ -42,6 +43,7 @@ export interface AppOptions {
   uploadDir?: string;
   overageIncomeHoldDays?: number;
   whatsapp?: WhatsappConfig;
+  cargotrackWebhookSecret?: string;
 }
 
 export interface AppLocals {
@@ -53,6 +55,7 @@ export interface AppLocals {
   uploadDir: string;
   overageIncomeHoldDays: number;
   whatsapp?: WhatsappConfig;
+  cargotrackWebhookSecret?: string;
 }
 
 export function createApp(options: AppOptions = {}): express.Express {
@@ -69,6 +72,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     uploadDir: options.uploadDir ?? process.env.UPLOAD_DIR ?? path.resolve(process.cwd(), 'uploads'),
     overageIncomeHoldDays: options.overageIncomeHoldDays ?? 30,
     whatsapp: options.whatsapp,
+    cargotrackWebhookSecret: options.cargotrackWebhookSecret,
   };
   app.locals.appDeps = locals;
 
@@ -88,6 +92,7 @@ export function createApp(options: AppOptions = {}): express.Express {
   app.use('/api/v1', createGlobalLimiter());
   app.use('/api/v1/public', createPublicLimiter(), createPublicRouter(locals));
   app.use('/api/v1/webhooks', createWhatsappRouter(locals));
+  app.use('/api/v1/webhooks', createCargotrackAccountWebhookRouter(locals));
   if (locals.jwtSecret) {
     app.use('/api/v1/auth', createAuthRouter(locals));
     app.use('/api/v1/branches', createBranchRouter(locals));

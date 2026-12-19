@@ -21,6 +21,7 @@ const app = createApp({
   uploadDir: env.UPLOAD_DIR,
   overageIncomeHoldDays: env.OVERAGE_INCOME_HOLD_DAYS,
   whatsapp,
+  cargotrackWebhookSecret: process.env.CARGOTRACK_WEBHOOK_SECRET ?? '',
   cargotrack: {
     baseUrl: process.env.CARGOTRACK_BASE_URL ?? 'https://gc.cargotrack.net/appl2.0/auto/api.asp',
     apiKey: process.env.CARGOTRACK_API_KEY ?? '',

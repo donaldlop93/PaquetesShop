@@ -1188,6 +1188,20 @@ model PayrollItem {
   @@index([employeeId])
 }
 
+model CargotrackAccountRequest {
+  id                     String    @id @default(cuid())
+  externalTransactionId  String    @unique
+  status                 String    @default("PENDING")
+  expiresAt              DateTime
+  tid                    String?   @unique
+  codControl             String?
+  boxNumber              String?
+  email                  String?
+  errorCode              String?
+  processedAt            DateTime?
+  createdAt              DateTime  @default(now())
+}
+
 model NotificationOutbox {
   id             String             @id @default(cuid())
   channel        String             @default("WHATSAPP_META")
