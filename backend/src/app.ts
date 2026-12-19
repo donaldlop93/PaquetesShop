@@ -4,7 +4,9 @@ import { getPrisma } from './db/prisma.js';
 import { errorHandler } from './http/errors.js';
 import { createGlobalLimiter } from './middleware/rateLimit.js';
 import { createAuthRouter } from './routes/auth.routes.js';
+import type { CargoTrackConfig } from './integrations/cargotrack-client.js';
 import { createBranchRouter } from './routes/branch.routes.js';
+import { createCargoTrackSyncRouter } from './routes/cargotrackSync.routes.js';
 import { createCustomerRouter } from './routes/customer.routes.js';
 import { createExchangeRateRouter } from './routes/exchangeRate.routes.js';
 import { createJournalRouter } from './routes/journal.routes.js';
@@ -15,12 +17,16 @@ export interface AppOptions {
   prisma?: PrismaClient;
   jwtSecret?: string;
   jwtExpiresIn?: string;
+  cargotrack?: CargoTrackConfig;
+  cargotrackFetch?: typeof fetch;
 }
 
 export interface AppLocals {
   prisma: PrismaClient;
   jwtSecret?: string;
   jwtExpiresIn: string;
+  cargotrack?: CargoTrackConfig;
+  cargotrackFetch?: typeof fetch;
 }
 
 export function createApp(options: AppOptions = {}): express.Express {
@@ -32,6 +38,8 @@ export function createApp(options: AppOptions = {}): express.Express {
     prisma: options.prisma ?? getPrisma(),
     jwtSecret: options.jwtSecret,
     jwtExpiresIn: options.jwtExpiresIn ?? '8h',
+    cargotrack: options.cargotrack,
+    cargotrackFetch: options.cargotrackFetch,
   };
   app.locals.appDeps = locals;
 
@@ -50,6 +58,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     app.use('/api/v1/exchange-rates', createExchangeRateRouter(locals));
     app.use('/api/v1/shipments', createShipmentRouter(locals));
     app.use('/api/v1/customers', createCustomerRouter(locals));
+    app.use('/api/v1/integrations/cargotrack', createCargoTrackSyncRouter(locals));
   }
 
   app.use((_req, res) => {
