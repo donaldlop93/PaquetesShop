@@ -2600,4 +2600,6 @@ a {
   .size-80mm, .size-58mm { width: 100% !important; }
 }
 
-.brand-logo { width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0; display: block; }
+.brand-logo { width: 82px; height: auto; max-height: 58px; flex-shrink: 0; display: block; }
+.login-brand .brand-logo { width: 132px; max-height: 94px; }
+.public-header .brand-logo { width: 100px; max-height: 72px; }
