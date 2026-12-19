@@ -4,6 +4,7 @@ import type { AppLocals } from '../app.js';
 import { HttpError, asyncHandler } from '../http/errors.js';
 import { parseBody } from '../http/validate.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { getPayable, listPayables } from '../services/payable.service.js';
 import {
   createSupplier,
   listSuppliers,
@@ -43,6 +44,16 @@ const listSuppliersQuerySchema = z
   })
   .strict();
 
+const listPayablesQuerySchema = z
+  .object({
+    branchId: z.string().trim().min(1).max(64).optional(),
+    supplierId: z.string().trim().min(1).max(64).optional(),
+    status: z.enum(['OPEN', 'PAID', 'ALL']).default('OPEN'),
+    page: z.coerce.number().int().min(1).max(100000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
+
 export function createSupplierRouter(deps: AppLocals): Router {
   const router = Router();
   router.use(requireAuth(deps.prisma, deps.jwtSecret ?? ''));
@@ -76,6 +87,34 @@ export function createSupplierRouter(deps: AppLocals): Router {
       const input = parseBody(updateSupplierSchema, req.body);
       const supplier = await updateSupplier(deps.prisma, req.params.id, input, req.auth, req.ip ?? null);
       res.status(200).json({ supplier: serializeSupplier(supplier) });
+    }),
+  );
+
+  return router;
+}
+
+export function createPayableRouter(deps: AppLocals): Router {
+  const router = Router();
+  router.use(requireAuth(deps.prisma, deps.jwtSecret ?? ''));
+
+  router.get(
+    '/',
+    requireRole('ADMIN', 'CONTADOR', 'CAJERO'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const query = parseBody(listPayablesQuerySchema, req.query);
+      const result = await listPayables(deps.prisma, req.auth, query);
+      res.status(200).json(result);
+    }),
+  );
+
+  router.get(
+    '/:id',
+    requireRole('ADMIN', 'CONTADOR', 'CAJERO'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const result = await getPayable(deps.prisma, req.auth, req.params.id);
+      res.status(200).json(result);
     }),
   );
 
