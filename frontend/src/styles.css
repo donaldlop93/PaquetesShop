@@ -2562,3 +2562,22 @@ a {
     align-items: flex-end;
   }
 }
+
+/* Public tracking and receipt */
+.public-page { min-height: 100vh; background: #f3f5f8; }
+.public-header { background: #0b1f3a; padding: 18px 24px; }
+.public-content { max-width: 760px; margin: 0 auto; padding: 32px 18px 60px; }
+.public-card { background: #fff; border: 1px solid #e1e7ef; border-radius: 16px; padding: 28px; box-shadow: 0 8px 24px rgba(11, 31, 58, 0.06); }
+.public-card h1 { margin-top: 0; color: #0b1f3a; }
+.public-search { display: flex; gap: 10px; margin: 18px 0; }
+.public-search input { flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 15px; }
+.public-result { display: grid; gap: 16px; margin-top: 20px; }
+.public-shipment { border: 1px solid #e1e7ef; border-radius: 12px; padding: 18px; }
+.public-shipment-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.public-shipment h2 { margin: 0 0 4px; font-size: 18px; }
+.public-timeline { margin: 16px 0 0; padding-left: 20px; display: grid; gap: 10px; }
+.public-timeline li span { display: block; color: #5b6b80; font-size: 13px; }
+.public-receipt-grid { display: grid; grid-template-columns: 1fr auto; gap: 8px 18px; margin: 18px 0; }
+.public-receipt-grid dt { color: #5b6b80; }
+.public-receipt-grid dd { margin: 0; text-align: right; font-weight: 600; }
+@media (max-width: 560px) { .public-search { flex-direction: column; } .public-card { padding: 20px; } }

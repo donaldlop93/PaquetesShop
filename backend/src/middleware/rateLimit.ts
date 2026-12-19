@@ -24,3 +24,11 @@ export function createLoginLimiter() {
     limit: 10,
   });
 }
+
+export function createPublicLimiter() {
+  return rateLimit({
+    ...limiterOptions,
+    windowMs: 60 * 1000,
+    limit: 30,
+  });
+}

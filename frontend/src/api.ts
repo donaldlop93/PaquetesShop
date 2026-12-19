@@ -1290,4 +1290,56 @@ export const api = {
   },
 };
 
-export const login = api.login;
+export const login = api.login;
+export interface PublicTrackingEvent {
+  status: string;
+  date: string;
+}
+export interface PublicTrackingShipment {
+  trackingCode: string;
+  modality: string;
+  status: string;
+  weightLb: string;
+  deliveredAt: string | null;
+  events: PublicTrackingEvent[];
+}
+export interface PublicTrackingResponse {
+  query: string;
+  type: 'SHIPMENT' | 'WAREHOUSE_RECEIPT';
+  warehouseReceipt?: { number: string; pieces: number; grossWeightLb: string };
+  shipments: PublicTrackingShipment[];
+}
+export interface PublicReceiptResponse {
+  receipt: {
+    receiptNumber: string;
+    issuedAt: string;
+    channel: string | null;
+    provisional: boolean;
+    deliveredAt: string | null;
+    receivedByName: string | null;
+    collectionMethod: string | null;
+    shipmentTotalBaseNio: string | null;
+    deliveryFeeNio: string | null;
+    collectedNio: string | null;
+    collectedUsd: string | null;
+    collectedTransferNio: string | null;
+    collectedBaseNio: string | null;
+    exchangeRate: string | null;
+    shipments: Array<{ trackingCode: string; modality: string; status: string; weightLb: string; deliveredAt: string | null }>;
+  };
+}
+
+export const publicApi = {
+  async track(code: string): Promise<PublicTrackingResponse> {
+    const response = await fetch(`/api/v1/public/tracking/${encodeURIComponent(code)}`);
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new ApiError(response.status, data?.error ?? 'REQUEST_FAILED');
+    return data as PublicTrackingResponse;
+  },
+  async receipt(token: string): Promise<PublicReceiptResponse> {
+    const response = await fetch(`/api/v1/public/receipts/${encodeURIComponent(token)}`);
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new ApiError(response.status, data?.error ?? 'REQUEST_FAILED');
+    return data as PublicReceiptResponse;
+  },
+};

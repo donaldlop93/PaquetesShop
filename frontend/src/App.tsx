@@ -3,6 +3,7 @@ import { api, ApiError, type Branch, type LoginResponse } from './api';
 import { Icon, type IconName } from './components/Icon';
 import { ROLE_LABELS } from './lib/format';
 import { LoginPage } from './pages';
+import { PublicReceiptPage, PublicTrackingPage } from './pages-public';
 import { AccountingView } from './views/AccountingView';
 import { CashView } from './views/CashView';
 import { CustomersView } from './views/CustomersView';
@@ -101,6 +102,14 @@ export function App() {
     () => (session ? NAV_ITEMS.filter((item) => item.roles.includes(session.user.role)) : []),
     [session],
   );
+
+  if (window.location.pathname.startsWith('/rastreo')) {
+    return <PublicTrackingPage />;
+  }
+  if (window.location.pathname.startsWith('/recibo/')) {
+    const token = decodeURIComponent(window.location.pathname.slice('/recibo/'.length).split('/')[0] ?? '');
+    return <PublicReceiptPage token={token} />;
+  }
 
   if (!session) {
     return <LoginPage onLogin={handleLogin} />;

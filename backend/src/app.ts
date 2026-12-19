@@ -3,7 +3,8 @@ import express from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { getPrisma } from './db/prisma.js';
 import { errorHandler } from './http/errors.js';
-import { createGlobalLimiter } from './middleware/rateLimit.js';
+import { createGlobalLimiter, createPublicLimiter } from './middleware/rateLimit.js';
+import { createPublicRouter } from './routes/public.routes.js';
 import { createAccountRouter } from './routes/account.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import type { CargoTrackConfig } from './integrations/cargotrack-client.js';
@@ -73,6 +74,7 @@ export function createApp(options: AppOptions = {}): express.Express {
   });
 
   app.use('/api/v1', createGlobalLimiter());
+  app.use('/api/v1/public', createPublicLimiter(), createPublicRouter(locals));
   if (locals.jwtSecret) {
     app.use('/api/v1/auth', createAuthRouter(locals));
     app.use('/api/v1/branches', createBranchRouter(locals));
