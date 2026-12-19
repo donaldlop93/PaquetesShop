@@ -115,6 +115,7 @@ export interface Expense {
   amountBaseNio: string;
   receiptImageUrl: string | null;
   journalEntryId: string | null;
+  payableId: string | null;
   createdById: string;
   createdAt: string;
 }
@@ -130,6 +131,11 @@ export interface CreateExpenseInput {
   currency: 'NIO' | 'USD';
   amountOriginal: string;
   receiptImageUrl?: string | null;
+  payable?: {
+    supplierId: string;
+    invoiceNumber: string;
+    installments: Array<{ dueDate: string; amountOriginal: string }>;
+  };
 }
 
 export interface ExpenseListQuery {
@@ -772,6 +778,111 @@ export interface CustomerLedger {
   entries: CustomerLedgerEntry[];
 }
 
+export interface Supplier {
+  id: string;
+  code: string;
+  name: string;
+  rucOrEin: string | null;
+  currency: 'NIO' | 'USD';
+  phone: string | null;
+  createdAt: string;
+}
+
+export interface CreateSupplierInput {
+  code: string;
+  name: string;
+  rucOrEin?: string | null;
+  currency?: 'NIO' | 'USD';
+  phone?: string | null;
+}
+
+export interface UpdateSupplierInput {
+  name?: string;
+  rucOrEin?: string | null;
+  currency?: 'NIO' | 'USD';
+  phone?: string | null;
+}
+
+export interface PayableInstallment {
+  id: string;
+  installmentNumber: number;
+  dueDate: string;
+  amountOriginal: string;
+  amountBaseNio: string;
+  paidOriginal: string;
+  paidBaseNio: string;
+  balanceBaseNio: string;
+}
+
+export type PayableStatus = 'OPEN' | 'PARTIAL' | 'PAID';
+
+export interface Payable {
+  id: string;
+  supplierId: string;
+  supplierName: string | null;
+  branchId: string | null;
+  invoiceNumber: string;
+  currency: 'NIO' | 'USD';
+  exchangeRate: string;
+  totalOriginal: string;
+  totalBaseNio: string;
+  paidBaseNio: string;
+  balanceBaseNio: string;
+  status: PayableStatus;
+  dueDate: string;
+  nextDueDate: string;
+  journalEntryId: string | null;
+  createdAt: string;
+  installments: PayableInstallment[];
+}
+
+export interface PayablePaymentAllocation {
+  id: string;
+  installmentId: string;
+  installmentNumber: number | null;
+  amountOriginal: string;
+  amountBaseNio: string;
+}
+
+export interface PayablePayment {
+  id: string;
+  payableId: string;
+  branchId: string;
+  cashSessionId: string | null;
+  idempotencyKey: string;
+  paymentDate: string;
+  paymentAcctCode: string;
+  currency: 'NIO' | 'USD';
+  exchangeRate: string;
+  amountOriginal: string;
+  amountBaseNio: string;
+  principalBaseNio: string;
+  fxGainBaseNio: string;
+  fxLossBaseNio: string;
+  reference: string | null;
+  journalEntryId: string | null;
+  createdById: string;
+  createdAt: string;
+  allocations: PayablePaymentAllocation[];
+}
+
+export interface CreatePayablePaymentInput {
+  idempotencyKey: string;
+  paymentDate: string;
+  paymentAcctCode: '1101.01' | '1101.02' | '1102.01' | '1102.02';
+  cashSessionId?: string | null;
+  amountOriginal: string;
+  reference?: string | null;
+}
+
+export interface PayableListQuery {
+  branchId?: string;
+  supplierId?: string;
+  status?: 'OPEN' | 'PAID' | 'ALL';
+  page?: number;
+  limit?: number;
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -941,6 +1052,8 @@ export interface ArAgingRow {
 }
 export interface ApAgingRow {
   id: string;
+  payableId?: string;
+  installmentNumber?: number;
   supplierName: string;
   invoiceNumber: string;
   currency: string;
@@ -1052,6 +1165,38 @@ export const api = {
   },
   createExpense(token: string, input: CreateExpenseInput): Promise<{ expense: Expense; journalEntryId: string }> {
     return post('/api/v1/expenses', token, input);
+  },
+  listSuppliers(token: string, q?: string): Promise<{ suppliers: Supplier[] }> {
+    const term = q?.trim();
+    const query = term ? `?q=${encodeURIComponent(term)}` : '';
+    return request(`/api/v1/suppliers${query}`, { method: 'GET' }, token);
+  },
+  createSupplier(token: string, input: CreateSupplierInput): Promise<{ supplier: Supplier }> {
+    return post('/api/v1/suppliers', token, input);
+  },
+  updateSupplier(token: string, id: string, input: UpdateSupplierInput): Promise<{ supplier: Supplier }> {
+    return patch(`/api/v1/suppliers/${encodeURIComponent(id)}`, token, input);
+  },
+  listPayables(
+    token: string,
+    query: PayableListQuery = {},
+  ): Promise<{ payables: Payable[]; pagination: Pagination }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== '') params.set(key, String(value));
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/payables${suffix}`, { method: 'GET' }, token);
+  },
+  getPayable(token: string, id: string): Promise<{ payable: Payable; payments: PayablePayment[] }> {
+    return request(`/api/v1/payables/${encodeURIComponent(id)}`, { method: 'GET' }, token);
+  },
+  createPayablePayment(
+    token: string,
+    payableId: string,
+    input: CreatePayablePaymentInput,
+  ): Promise<{ payment: PayablePayment; replayed: boolean }> {
+    return post(`/api/v1/payables/${encodeURIComponent(payableId)}/payments`, token, input);
   },
   listCashOverages(
     token: string,

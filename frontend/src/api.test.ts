@@ -268,4 +268,100 @@ describe('api client', () => {
     expect(calls[5][0]).toBe('/api/v1/hr/employees/e1/benefits-preview?asOfDate=2026-12-19');
     expect(calls[6][0]).toBe('/api/v1/hr/employees?branchId=b1');
   });
+
+  it('lista y crea proveedores con la ruta correcta', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ suppliers: [{ id: 's1', code: 'P1', name: 'Proveedor', currency: 'USD' }] }))
+      .mockResolvedValueOnce(jsonResponse({ supplier: { id: 's2', code: 'P1', name: 'Proveedor', currency: 'USD' } }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const suppliers = await api.listSuppliers('token-123', 'PROV');
+    expect(suppliers.suppliers[0].id).toBe('s1');
+    const created = await api.createSupplier('token-123', { code: 'P1', name: 'Proveedor', currency: 'USD' });
+    expect(created.supplier.id).toBe('s2');
+
+    const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(calls[0][0]).toBe('/api/v1/suppliers?q=PROV');
+    expect(calls[0][1].method).toBe('GET');
+    expect(new Headers(calls[0][1].headers).get('Authorization')).toBe('Bearer token-123');
+    expect(calls[1][0]).toBe('/api/v1/suppliers');
+    expect(calls[1][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[1][1].body))).toEqual({ code: 'P1', name: 'Proveedor', currency: 'USD' });
+  });
+
+  it('lista payables, obtiene detalle y registra pago', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ payables: [], pagination: { page: 1, limit: 50, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(jsonResponse({ payable: { id: 'pay/1' }, payments: [] }))
+      .mockResolvedValueOnce(jsonResponse({ payment: { id: 'pp1' }, replayed: false }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.listPayables('token-123', { branchId: 'b1', status: 'OPEN', page: 1, limit: 50 });
+    await api.getPayable('token-123', 'pay/1');
+    await api.createPayablePayment('token-123', 'p1', {
+      idempotencyKey: 'uuid',
+      paymentDate: '2026-12-19',
+      paymentAcctCode: '1101.01',
+      cashSessionId: 's1',
+      amountOriginal: '10.00',
+    });
+
+    const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(calls[0][0]).toBe('/api/v1/payables?branchId=b1&status=OPEN&page=1&limit=50');
+    expect(calls[0][1].method).toBe('GET');
+    expect(calls[1][0]).toBe('/api/v1/payables/pay%2F1');
+    expect(calls[1][1].method).toBe('GET');
+    expect(calls[2][0]).toBe('/api/v1/payables/p1/payments');
+    expect(calls[2][1].method).toBe('POST');
+    expect(JSON.parse(String(calls[2][1].body))).toEqual({
+      idempotencyKey: 'uuid',
+      paymentDate: '2026-12-19',
+      paymentAcctCode: '1101.01',
+      cashSessionId: 's1',
+      amountOriginal: '10.00',
+    });
+  });
+
+  it('envia datos de payable al crear gasto CxP', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ expense: { id: 'e1', payableId: 'pay1' }, journalEntryId: 'j1' }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.createExpense('token-123', {
+      branchId: 'b1',
+      expenseDate: '2026-12-19',
+      category: 'Mercadería',
+      expenseAcctCode: '5101.01',
+      paymentAcctCode: '2101.01',
+      description: 'Factura proveedor',
+      currency: 'USD',
+      amountOriginal: '100.00',
+      payable: {
+        supplierId: 'sup1',
+        invoiceNumber: 'F-001',
+        installments: [
+          { dueDate: '2026-12-31', amountOriginal: '50.00' },
+          { dueDate: '2027-01-31', amountOriginal: '50.00' },
+        ],
+      },
+    });
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/v1/expenses');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      paymentAcctCode: '2101.01',
+      payable: {
+        supplierId: 'sup1',
+        invoiceNumber: 'F-001',
+        installments: [
+          { dueDate: '2026-12-31', amountOriginal: '50.00' },
+          { dueDate: '2027-01-31', amountOriginal: '50.00' },
+        ],
+      },
+    });
+  });
 });
