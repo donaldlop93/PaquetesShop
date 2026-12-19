@@ -1,0 +1,117 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 1024m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-paqueteria_erp}
+      POSTGRES_USER: ${POSTGRES_USER:-erp_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks:
+      - internal_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    mem_limit: 640m
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=448
+      APP_DOMAIN: ${APP_DOMAIN}
+      CORS_ORIGIN: https://${APP_DOMAIN}
+      PUBLIC_TRACKING_BASE_URL: https://${APP_DOMAIN}/rastreo
+      BRAND_NAME: ${BRAND_NAME:-Paquetes Jinotega}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-erp_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-paqueteria_erp}?connection_limit=15&pool_timeout=20
+      JWT_SECRET: ${JWT_SECRET}
+      BASE_CURRENCY: ${BASE_CURRENCY:-NIO}
+      PORT: ${PORT:-3000}
+      UPLOAD_DIR: ${UPLOAD_DIR:-/app/uploads}
+      UPLOAD_SIGNING_SECRET: ${UPLOAD_SIGNING_SECRET}
+      RECEIPT_TOKEN_SECRET: ${RECEIPT_TOKEN_SECRET}
+      WHATSAPP_ENABLED: ${WHATSAPP_ENABLED:-true}
+      META_GRAPH_VERSION: ${META_GRAPH_VERSION:-v21.0}
+      META_PHONE_NUMBER_ID: ${META_PHONE_NUMBER_ID}
+      META_WABA_ID: ${META_WABA_ID}
+      META_ACCESS_TOKEN: ${META_ACCESS_TOKEN}
+      META_APP_SECRET: ${META_APP_SECRET}
+      META_WEBHOOK_VERIFY_TOKEN: ${META_WEBHOOK_VERIFY_TOKEN}
+      CARGOTRACK_BASE_URL: ${CARGOTRACK_BASE_URL:-https://gc.cargotrack.net/appl2.0/auto/api.asp}
+      CARGOTRACK_API_KEY: ${CARGOTRACK_API_KEY}
+      CARGOTRACK_AGENT_ID: ${CARGOTRACK_AGENT_ID}
+      CARGOTRACK_ACCOUNT_CONFIRM_URL: ${CARGOTRACK_ACCOUNT_CONFIRM_URL}
+      CARGOTRACK_WEBHOOK_SECRET: ${CARGOTRACK_WEBHOOK_SECRET}
+      CARGOTRACK_ALLOW_SCRAPE_FALLBACK: ${CARGOTRACK_ALLOW_SCRAPE_FALLBACK:-false}
+    volumes:
+      - uploads_data:/app/uploads
+    networks:
+      - internal_net
+      - edge_net
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ../..
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    mem_limit: 64m
+    networks:
+      - edge_net
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  gateway:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    ports:
+      - "127.0.0.1:8088:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      - edge_net
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  pg_data:
+  uploads_data:
+
+networks:
+  internal_net:
+    internal: true
+  edge_net:
+    driver: bridge
