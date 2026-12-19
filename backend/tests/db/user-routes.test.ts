@@ -217,12 +217,18 @@ describe('admin user management routes', () => {
     const branch = await makeBranch('reset');
     const admin = await makeUser('admin4', 'ADMIN', [branch.id]);
     const target = await makeUser('resetuser', 'CAJERO', [branch.id], 'ViejaClave123!');
+    const existingSessionToken = tokenFor(target, branch.id);
+    expect(
+      (await request(app).get('/api/v1/auth/me').set('Authorization', existingSessionToken)).status,
+    ).toBe(200);
     const response = await request(app)
       .post(`/api/v1/users/${target.id}/reset-password`)
       .set('Authorization', tokenFor(admin, branch.id))
       .send({ password: 'NuevaClave456!' });
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ ok: true });
+    const reusedOldSession = await request(app).get('/api/v1/auth/me').set('Authorization', existingSessionToken);
+    expect(reusedOldSession.status).toBe(401);
     const oldLogin = await request(app).post('/api/v1/auth/login').send({ identifier: target.email, password: 'ViejaClave123!' });
     expect(oldLogin.status).toBe(401);
     const newLogin = await request(app).post('/api/v1/auth/login').send({ identifier: target.email, password: 'NuevaClave456!' });

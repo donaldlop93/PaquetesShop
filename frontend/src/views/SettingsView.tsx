@@ -744,6 +744,7 @@ function UserFormModal({
   const [error, setError] = useState<string | null>(null);
 
   const isSelf = user?.id === currentUserId;
+  const inactiveBranches = user ? user.branches.filter((branch) => !branch.active) : [];
 
   function toggleBranch(id: string, checked: boolean) {
     setBranchIds((current) =>
@@ -913,6 +914,13 @@ function UserFormModal({
         </div>
         <div className="form-section">
           <h3>Sucursales asignadas</h3>
+          {inactiveBranches.length > 0 && (
+            <p className="alert alert-warning">
+              <Icon name="alert" size={16} />
+              Tiene sucursales inactivas asignadas ({inactiveBranches.map((branch) => branch.code).join(', ')}).
+              Al guardar se conservarán solo las sucursales activas seleccionadas.
+            </p>
+          )}
           {activeBranches.length === 0 ? (
             <p className="alert alert-warning">
               <Icon name="alert" size={16} />
@@ -1049,7 +1057,9 @@ function ResetPasswordModal({
             autoComplete="new-password"
             required
           />
-          <span className="field-hint">Mínimo 12 caracteres.</span>
+          <span className="field-hint">
+            Mínimo 12 caracteres. Al restablecerla se cierran todas las sesiones activas del usuario.
+          </span>
         </div>
         <div className="field">
           <label htmlFor="reset-confirm">Confirmar contraseña *</label>

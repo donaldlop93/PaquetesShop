@@ -185,7 +185,10 @@ export async function resetUserPassword(
   if (!existing) throw new HttpError(404, 'USER_NOT_FOUND');
   const passwordHash = await bcrypt.hash(password, 10);
   await prisma.$transaction(async (tx) => {
-    await tx.user.update({ where: { id }, data: { passwordHash } });
+    await tx.user.update({
+      where: { id },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
+    });
     await writeAuditLog(tx, {
       userId: actor.userId,
       action: 'USER_PASSWORD_RESET',

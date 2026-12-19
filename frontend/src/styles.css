@@ -2513,7 +2513,7 @@ a {
   max-width: 420px;
 }
 
-.settings-select {
+.toolbar .settings-select {
   width: auto;
   min-width: 170px;
 }

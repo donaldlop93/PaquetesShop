@@ -12,6 +12,7 @@ export interface AuthTokenClaims {
   role: UserRole;
   branchId: string;
   employeeId: string | null;
+  tokenVersion?: number;
 }
 
 function isUserRole(value: unknown): value is UserRole {
@@ -28,6 +29,7 @@ export function signAccessToken(
       role: payload.role,
       branchId: payload.branchId,
       employeeId: payload.employeeId,
+      tokenVersion: payload.tokenVersion ?? 0,
     },
     secret,
     {
@@ -66,5 +68,6 @@ export function verifyAccessToken(token: string, secret: string): AuthTokenClaim
     role: decoded.role,
     branchId: decoded.branchId,
     employeeId: typeof decoded.employeeId === 'string' ? decoded.employeeId : null,
+    tokenVersion: typeof decoded.tokenVersion === 'number' ? decoded.tokenVersion : 0,
   };
 }

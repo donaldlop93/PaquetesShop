@@ -111,6 +111,7 @@ export function createAuthRouter(deps: AppLocals): Router {
           role: user.role as UserRole,
           branchId: selected.id,
           employeeId: user.employee?.id ?? null,
+          tokenVersion: user.tokenVersion,
         },
         deps.jwtSecret,
         deps.jwtExpiresIn,

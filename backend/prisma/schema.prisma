@@ -258,9 +258,10 @@ model User {
   passwordHash String
   fullName    String
   role        UserRole
-  isActive    Boolean   @default(true)
-  lastLoginAt DateTime?
-  createdAt   DateTime  @default(now())
+  isActive     Boolean   @default(true)
+  tokenVersion Int       @default(0)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
   branches        UserBranch[]

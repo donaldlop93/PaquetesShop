@@ -24,7 +24,7 @@ export function requireAuth(prisma: PrismaClient, secret: string): RequestHandle
           employee: { select: { id: true } },
         },
       });
-      if (!user || !user.isActive) {
+      if (!user || !user.isActive || (claims.tokenVersion ?? 0) !== user.tokenVersion) {
         throw new HttpError(401, 'UNAUTHENTICATED');
       }
 
@@ -42,7 +42,7 @@ export function requireAuth(prisma: PrismaClient, secret: string): RequestHandle
       }
 
       if (!branchIds.includes(claims.branchId)) {
-        throw new HttpError(403, 'BRANCH_FORBIDDEN');
+        throw new HttpError(401, 'UNAUTHENTICATED');
       }
 
       const auth: AuthContext = {

@@ -142,8 +142,8 @@ describe('auth middleware and branch access', () => {
     const token = tokenFor(user, branchB.id);
     await prisma.userBranch.deleteMany({ where: { userId: user.id, branchId: branchB.id } });
     const response = await request(makeApp()).get('/protected').set('Authorization', `Bearer ${token}`);
-    expect(response.status).toBe(403);
-    expect(response.body).toEqual({ error: 'BRANCH_FORBIDDEN' });
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: 'UNAUTHENTICATED' });
   });
 
   it('enforces requireRole and lets ADMIN operate any active branch', async () => {
@@ -164,7 +164,8 @@ describe('auth middleware and branch access', () => {
     const notAssigned = await request(app)
       .get('/protected')
       .set('Authorization', `Bearer ${tokenFor(cashier, branchB.id)}`);
-    expect(notAssigned.status).toBe(403);
+    expect(notAssigned.status).toBe(401);
+    expect(notAssigned.body).toEqual({ error: 'UNAUTHENTICATED' });
   });
 
   it('rejects deactivated branches', async () => {
@@ -173,7 +174,7 @@ describe('auth middleware and branch access', () => {
     const response = await request(makeApp())
       .get('/protected')
       .set('Authorization', `Bearer ${tokenFor(admin, branch.id)}`);
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(401);
   });
 
   it('writes an audit log row without secrets', async () => {

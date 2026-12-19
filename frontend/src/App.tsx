@@ -73,6 +73,11 @@ export function App() {
       setSession((previous) =>
         previous ? { ...previous, user: result.user, branches: result.branches } : previous,
       );
+      setView((current) => {
+        const allowed = NAV_ITEMS.find((item) => item.id === current)?.roles.includes(result.user.role);
+        if (allowed) return current;
+        return result.user.role === 'REPARTIDOR' ? 'deliveries' : 'dashboard';
+      });
       setActiveBranchId((current) => {
         if (result.branches.some((branch) => branch.id === current)) return current;
         const main = result.branches.find((branch) => branch.isMain) ?? result.branches[0];
