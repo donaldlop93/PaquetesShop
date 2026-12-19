@@ -4,7 +4,13 @@ import type { AppLocals } from '../app.js';
 import { HttpError, asyncHandler } from '../http/errors.js';
 import { parseBody } from '../http/validate.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
-import { createPayment, getPayment, serializePayment } from '../services/payment.service.js';
+import {
+  createPayment,
+  getPayment,
+  listPayments,
+  serializePayment,
+  serializePaymentListItem,
+} from '../services/payment.service.js';
 
 const amountField = z
   .union([z.string(), z.number().finite()])
@@ -61,9 +67,37 @@ const createPaymentSchema = z
     }
   });
 
+const listPaymentsSchema = z
+  .object({
+    branchId: z.string().trim().min(1).max(64).optional(),
+    customerId: z.string().trim().min(1).max(64).optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+  })
+  .strict();
+
 export function createPaymentRouter(deps: AppLocals): Router {
   const router = Router();
   router.use(requireAuth(deps.prisma, deps.jwtSecret ?? ''));
+
+  router.get(
+    '/',
+    requireRole('ADMIN', 'CAJERO'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const query = parseBody(listPaymentsSchema, req.query);
+      const result = await listPayments(deps.prisma, req.auth, query);
+      res.status(200).json({
+        payments: result.payments.map(serializePaymentListItem),
+        pagination: {
+          page: query.page,
+          limit: query.limit,
+          total: result.total,
+          pages: Math.ceil(result.total / query.limit),
+        },
+      });
+    }),
+  );
 
   router.post(
     '/',

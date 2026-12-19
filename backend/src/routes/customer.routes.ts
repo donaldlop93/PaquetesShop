@@ -4,6 +4,7 @@ import type { AppLocals } from '../app.js';
 import { HttpError, asyncHandler } from '../http/errors.js';
 import { parseBody } from '../http/validate.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { getCustomerLedger } from '../services/customer-ledger.service.js';
 import {
   getCustomer,
   listCustomers,
@@ -54,6 +55,12 @@ function assertCreditPermission(req: Request) {
   }
 }
 
+const ledgerQuerySchema = z
+  .object({
+    branchId: z.string().trim().min(1).max(64).optional(),
+  })
+  .strict();
+
 export function createCustomerRouter(deps: AppLocals): Router {
   const router = Router();
   router.use(requireAuth(deps.prisma, deps.jwtSecret ?? ''));
@@ -65,6 +72,17 @@ export function createCustomerRouter(deps: AppLocals): Router {
       const search = typeof req.query.search === 'string' ? req.query.search : undefined;
       const result = await listCustomers(deps.prisma, search);
       res.status(200).json({ customers: result.customers.map(serializeCustomer), total: result.total });
+    }),
+  );
+
+  router.get(
+    '/:id/ledger',
+    requireRole('ADMIN', 'CAJERO', 'CONTADOR'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const query = parseBody(ledgerQuerySchema, req.query);
+      const ledger = await getCustomerLedger(deps.prisma, req.auth, req.params.id, query);
+      res.status(200).json(ledger);
     }),
   );
 

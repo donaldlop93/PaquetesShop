@@ -112,6 +112,61 @@ type PaymentWithRelations = Prisma.PaymentGetPayload<{
   include: { tenders: true; allocations: true; ledgerEntries: true };
 }>;
 
+export type PaymentWithCustomer = Prisma.PaymentGetPayload<{
+  include: {
+    tenders: true;
+    allocations: true;
+    ledgerEntries: true;
+    customer: { select: { id: true; code: true; fullName: true } };
+  };
+}>;
+
+export interface ListPaymentsInput {
+  branchId?: string;
+  customerId?: string;
+  page: number;
+  limit: number;
+}
+
+export function serializePaymentListItem(payment: PaymentWithCustomer) {
+  return {
+    ...serializePayment(payment),
+    customer: payment.customer,
+  };
+}
+
+export async function listPayments(
+  prisma: PrismaClient,
+  actor: AuthContext,
+  input: ListPaymentsInput,
+): Promise<{ payments: PaymentWithCustomer[]; total: number }> {
+  const where: Prisma.PaymentWhereInput = {};
+  if (input.customerId) where.customerId = input.customerId;
+  if (input.branchId) {
+    assertBranch(actor, input.branchId);
+    where.branchId = input.branchId;
+  } else if (actor.role !== 'ADMIN') {
+    where.branchId = { in: actor.branchIds };
+  }
+  const skip = (input.page - 1) * input.limit;
+  const [payments, total] = await Promise.all([
+    prisma.payment.findMany({
+      where,
+      include: {
+        tenders: true,
+        allocations: true,
+        ledgerEntries: true,
+        customer: { select: { id: true, code: true, fullName: true } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip,
+      take: input.limit,
+    }),
+    prisma.payment.count({ where }),
+  ]);
+  return { payments, total };
+}
+
 export function serializePayment(payment: PaymentWithRelations) {
   const nonChange = payment.tenders.filter((tender) => tender.method !== 'CHANGE_RETURN');
   const change = payment.tenders.filter((tender) => tender.method === 'CHANGE_RETURN');
