@@ -9,7 +9,7 @@ interface DashboardViewProps {
   user: AuthUser;
   branchId: string;
   branches: Branch[];
-  onNavigate: (view: 'customers' | 'shipments') => void;
+  onNavigate: (view: 'customers' | 'shipments' | 'cash' | 'payments') => void;
   onUnauthorized: () => void;
 }
 
@@ -234,14 +234,34 @@ export function DashboardView({
               </span>
               <Icon name="chevronRight" size={16} />
             </button>
+            <button type="button" className="quick-action" onClick={() => onNavigate('cash')}>
+              <span className="stat-icon tone-teal">
+                <Icon name="cash" size={20} />
+              </span>
+              <span>
+                <strong>Caja</strong>
+                <small>Abrir turno, arqueo ciego y cierre de gaveta NIO/USD.</small>
+              </span>
+              <Icon name="chevronRight" size={16} />
+            </button>
+            <button type="button" className="quick-action" onClick={() => onNavigate('payments')}>
+              <span className="stat-icon tone-blue">
+                <Icon name="receipt" size={20} />
+              </span>
+              <span>
+                <strong>Pagos</strong>
+                <small>Cobros mixtos, crédito CxC, cuentas por cobrar e historial.</small>
+              </span>
+              <Icon name="chevronRight" size={16} />
+            </button>
           </div>
           <div className="next-modules">
             <p className="eyebrow">Próximos módulos</p>
             <div className="chip-row">
-              <span className="chip">Caja y arqueo</span>
-              <span className="chip">Pagos mixtos</span>
               <span className="chip">Contabilidad</span>
               <span className="chip">Entregas</span>
+              <span className="chip">Reportes</span>
+              <span className="chip">Configuración</span>
             </div>
           </div>
         </section>

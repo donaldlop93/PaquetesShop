@@ -211,6 +211,7 @@ describe('payment history and customer ledger read endpoints', () => {
     expect(list.body.payments[0].receiptNumber).toBe(payment.receiptNumber);
     expect(list.body.payments[0].creditAmountNio).toBe(shipment.totalBaseNio);
     expect(list.body.payments[0].customer.fullName).toBe(customer.fullName);
+    expect(list.body.payments[0].allocations[0].shipmentTrackingCode).toBe(shipment.trackingCode);
 
     const ledger = await request(app)
       .get(`/api/v1/customers/${customer.id}/ledger?branchId=${branch.id}`)

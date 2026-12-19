@@ -290,6 +290,7 @@ export interface PaymentTender {
 export interface PaymentAllocation {
   id: string;
   shipmentId: string;
+  shipmentTrackingCode?: string | null;
   allocatedBaseNio: string;
 }
 

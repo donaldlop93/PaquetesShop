@@ -1,4 +1,4 @@
-import type { Currency, Prisma, PrismaClient, TenderMethod } from '@prisma/client';
+﻿import type { Currency, Prisma, PrismaClient, TenderMethod } from '@prisma/client';
 import type { AuthContext } from '../types/express.js';
 import { HttpError } from '../http/errors.js';
 import { postJournalEntryInTransaction } from './accounting.service.js';
@@ -109,13 +109,13 @@ function canonicalPayload(input: {
 }
 
 type PaymentWithRelations = Prisma.PaymentGetPayload<{
-  include: { tenders: true; allocations: true; ledgerEntries: true };
+  include: { tenders: true; allocations: { include: { shipment: { select: { trackingCode: true } } } }; ledgerEntries: true };
 }>;
 
 export type PaymentWithCustomer = Prisma.PaymentGetPayload<{
   include: {
     tenders: true;
-    allocations: true;
+    allocations: { include: { shipment: { select: { trackingCode: true } } } };
     ledgerEntries: true;
     customer: { select: { id: true; code: true; fullName: true } };
   };
@@ -154,7 +154,7 @@ export async function listPayments(
       where,
       include: {
         tenders: true,
-        allocations: true,
+        allocations: { include: { shipment: { select: { trackingCode: true } } } },
         ledgerEntries: true,
         customer: { select: { id: true, code: true, fullName: true } },
       },
@@ -201,6 +201,7 @@ export function serializePayment(payment: PaymentWithRelations) {
     allocations: payment.allocations.map((allocation) => ({
       id: allocation.id,
       shipmentId: allocation.shipmentId,
+      shipmentTrackingCode: allocation.shipment?.trackingCode ?? null,
       allocatedBaseNio: allocation.allocatedBaseNio.toFixed(2),
     })),
     ledgerEntries: payment.ledgerEntries.map((entry) => ({
@@ -219,7 +220,7 @@ export function serializePayment(payment: PaymentWithRelations) {
 async function findPayment(prisma: PrismaClient, id: string) {
   return prisma.payment.findUnique({
     where: { id },
-    include: { tenders: true, allocations: true, ledgerEntries: true },
+    include: { tenders: true, allocations: { include: { shipment: { select: { trackingCode: true } } } }, ledgerEntries: true },
   });
 }
 
@@ -251,7 +252,7 @@ export async function createPayment(
 
     const existing = await tx.payment.findUnique({
       where: { idempotencyKey: input.idempotencyKey },
-      include: { tenders: true, allocations: true, ledgerEntries: true },
+      include: { tenders: true, allocations: { include: { shipment: { select: { trackingCode: true } } } }, ledgerEntries: true },
     });
     if (existing) {
       assertBranch(actor, existing.branchId);
@@ -684,7 +685,7 @@ export async function createPayment(
     const updatedPayment = await tx.payment.update({
       where: { id: payment.id },
       data: { journalEntryId: entry?.id ?? null, dueDate: earliestDueDate },
-      include: { tenders: true, allocations: true, ledgerEntries: true },
+      include: { tenders: true, allocations: { include: { shipment: { select: { trackingCode: true } } } }, ledgerEntries: true },
     });
 
     await writeAuditLog(tx, {
@@ -720,3 +721,4 @@ export async function createPayment(
     return { payment: updatedPayment, replayed: false };
   });
 }
+

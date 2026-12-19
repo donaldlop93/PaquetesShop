@@ -7,6 +7,7 @@ import { CashView } from './views/CashView';
 import { ComingSoonView } from './views/ComingSoonView';
 import { CustomersView } from './views/CustomersView';
 import { DashboardView } from './views/DashboardView';
+import { PaymentsView } from './views/PaymentsView';
 import { ShipmentsView } from './views/ShipmentsView';
 
 type ViewId = 'dashboard' | 'customers' | 'shipments' | 'deliveries' | 'cash' | 'payments' | 'accounting' | 'settings';
@@ -41,7 +42,7 @@ const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
 };
 
 const COMING_SOON: Record<
-  'deliveries' | 'payments' | 'accounting' | 'settings',
+  'deliveries' | 'accounting' | 'settings',
   { icon: IconName; title: string; description: string; features: string[] }
 > = {
   deliveries: {
@@ -53,17 +54,6 @@ const COMING_SOON: Record<
       'Dos intentos de entrega incluidos',
       'Cobro offline con efectivo o prepago',
       'Cierre de ruta conciliado con caja',
-    ],
-  },
-  payments: {
-    icon: 'receipt',
-    title: 'Pagos',
-    description: 'Cobros mixtos con efectivo, transferencia y tarjeta; crédito controlado por cupo.',
-    features: [
-      'Pago multipropósito imputado a varias guías',
-      'Crédito con vencimiento a 30 días y excepción auditada',
-      'Recibo REC- y asiento contable automático',
-      'Diferencial cambiario y vuelto',
     ],
   },
   accounting: {
@@ -157,7 +147,7 @@ export function App() {
             >
               <Icon name={item.icon} size={19} />
               <span>{item.label}</span>
-              {['deliveries', 'payments', 'accounting', 'settings'].includes(item.id) && (
+              {['deliveries', 'accounting', 'settings'].includes(item.id) && (
                 <span className="nav-soon">Pronto</span>
               )}
             </button>
@@ -253,9 +243,21 @@ export function App() {
               onUnauthorized={handleUnauthorized}
             />
           )}
-          {view !== 'dashboard' && view !== 'customers' && view !== 'shipments' && view !== 'cash' && (
-            <ComingSoonView {...COMING_SOON[view]} />
+          {view === 'payments' && (
+            <PaymentsView
+              token={session.token}
+              role={session.user.role}
+              branchId={activeBranchId}
+              branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
+              onUnauthorized={handleUnauthorized}
+              onNavigateCash={() => navigate('cash')}
+            />
           )}
+          {view !== 'dashboard' &&
+            view !== 'customers' &&
+            view !== 'shipments' &&
+            view !== 'cash' &&
+            view !== 'payments' && <ComingSoonView {...COMING_SOON[view]} />}
         </main>
       </div>
     </div>

@@ -50,7 +50,7 @@ export function formatTaxPercent(value: string | number | null | undefined): str
 
 export function formatDate(value: string | null | undefined): string {
   if (!value) return '—';
-  const date = new Date(value);
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00.000Z` : value);
   if (Number.isNaN(date.getTime())) return value;
   return new Intl.DateTimeFormat('es-NI', {
     timeZone: 'America/Managua',

@@ -1824,3 +1824,478 @@ a {
     flex: 1;
   }
 }
+
+/* Cash and payments views */
+.tab-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px;
+  background: #e8eef6;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  align-self: flex-start;
+}
+
+.tab-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  background: transparent;
+  color: #475569;
+  border-radius: 9px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.tab-button:hover {
+  color: var(--navy-900);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.tab-button.active {
+  background: var(--surface);
+  color: var(--navy-900);
+  box-shadow: var(--shadow-sm);
+}
+
+.cash-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.cash-panel > .form-stack,
+.cash-panel > .summary-grid,
+.cash-panel > .cash-summary-grid {
+  padding: 18px 20px;
+  margin: 0;
+}
+
+.cash-panel > .alert {
+  margin: 14px 20px;
+}
+
+.cash-panel > .cash-actions {
+  padding: 0 20px 20px;
+}
+
+.cash-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cash-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.cash-currency-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cash-currency-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cash-currency-head strong {
+  font-size: 18px;
+  color: var(--navy-900);
+}
+
+.cash-detail-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.cash-detail-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.cash-detail-list dt {
+  color: var(--muted);
+}
+
+.cash-detail-list dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.cash-currency-card .alert {
+  margin: 0;
+}
+
+.payment-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(280px, 0.85fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.payment-main {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.payment-summary {
+  position: sticky;
+  top: 16px;
+}
+
+.payment-summary .panel > .quote-breakdown,
+.payment-summary .panel > .field-hint,
+.payment-summary .panel > .alert {
+  margin: 14px 20px;
+}
+
+.payment-summary .panel > .btn-block {
+  width: calc(100% - 40px);
+  margin: 14px 20px 10px;
+}
+
+.payment-summary .panel > .field-hint:last-child {
+  margin-top: 0;
+}
+
+.panel > .customer-picker {
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.customer-picker .search-form {
+  min-width: 0;
+}
+
+.customer-selected-card {
+  margin: 16px 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.customer-selected-card > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.customer-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.customer-results li + li {
+  border-top: 1px solid var(--border);
+}
+
+.customer-result {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: none;
+  text-align: left;
+}
+
+.customer-result:hover {
+  background: var(--accent-soft);
+}
+
+.customer-result > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.customer-result small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.payment-main .panel > .alert,
+.payment-main .panel > .field-hint {
+  margin: 14px 20px;
+}
+
+.payment-main .panel > .tender-list {
+  padding: 16px 20px;
+}
+
+.payment-main .panel > .empty-state {
+  border-top: none;
+}
+
+.tender-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tender-row {
+  display: grid;
+  grid-template-columns: 1.35fr 0.8fr 1fr 1.35fr 36px;
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.tender-fixed-currency {
+  display: flex;
+  align-items: center;
+  min-height: 39px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: #fff;
+  font-weight: 700;
+  color: var(--navy-800);
+  font-size: 13px;
+}
+
+.tender-remove {
+  margin-bottom: 4px;
+  color: var(--danger);
+}
+
+.tender-session-warning {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.tender-session-warning > span {
+  flex: 1;
+  min-width: 200px;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.checkbox-row input {
+  margin-top: 2px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--navy-700);
+}
+
+.checkbox-row small {
+  display: block;
+  margin-top: 3px;
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.data-table.compact th,
+.data-table.compact td {
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.table-input {
+  width: 120px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: #fff;
+  text-align: right;
+}
+
+.table-input:focus {
+  outline: none;
+  border-color: var(--navy-700);
+  box-shadow: 0 0 0 3px rgba(27, 75, 128, 0.1);
+}
+
+.data-table tr.row-selected td {
+  background: #eff6ff;
+}
+
+.payment-shipments-table td {
+  vertical-align: middle;
+}
+
+.receipt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.panel > .receipt-card {
+  padding: 22px 24px;
+}
+
+.receipt-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 14px;
+}
+
+.receipt-header h2 {
+  font-size: 22px;
+  color: var(--navy-900);
+  margin: 2px 0;
+}
+
+.receipt-total-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 28px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--navy-900);
+  color: #fff;
+}
+
+.receipt-total-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.receipt-total-row .detail-label {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.receipt-total {
+  font-size: 24px;
+}
+
+.receipt-summary {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.receipt-summary > div {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-muted);
+}
+
+.receipt-summary dt {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.receipt-summary dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.receipt-section h3 {
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+
+.receipt-section .table-wrap {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.receipt-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+@media (max-width: 1100px) {
+  .payment-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .payment-summary {
+    position: static;
+  }
+
+  .cash-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .tender-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .tender-row .field:first-child,
+  .tender-row .field:nth-child(4) {
+    grid-column: 1 / -1;
+  }
+
+  .tender-spacer {
+    display: none;
+  }
+
+  .tender-remove {
+    margin-bottom: 0;
+    justify-self: end;
+  }
+
+  .cash-summary-grid,
+  .receipt-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .panel > .receipt-card {
+    padding: 16px;
+  }
+}

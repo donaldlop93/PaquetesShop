@@ -27,6 +27,7 @@ describe('presentation helpers', () => {
 
   it('formats calendar dates deterministically in Spanish', () => {
     expect(formatDate('2026-12-19T15:30:00.000Z')).toMatch(/19 dic 2026/);
+    expect(formatDate('2026-12-19')).toMatch(/19 dic 2026/);
     expect(formatDate(null)).toBe('—');
   });
 
