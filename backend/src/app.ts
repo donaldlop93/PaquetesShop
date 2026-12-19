@@ -6,11 +6,13 @@ import { createGlobalLimiter } from './middleware/rateLimit.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import type { CargoTrackConfig } from './integrations/cargotrack-client.js';
 import { createBranchRouter } from './routes/branch.routes.js';
+import { createCashSessionRouter } from './routes/cashSession.routes.js';
 import { createCargoTrackSyncRouter } from './routes/cargotrackSync.routes.js';
 import { createCustomerRouter } from './routes/customer.routes.js';
 import { createCargotrackImportRouter } from './routes/cargotrackImport.routes.js';
 import { createExchangeRateRouter } from './routes/exchangeRate.routes.js';
 import { createJournalRouter } from './routes/journal.routes.js';
+import { createPaymentRouter } from './routes/payment.routes.js';
 import { createShipmentRouter } from './routes/shipment.routes.js';
 import { createUserRouter } from './routes/user.routes.js';
 
@@ -60,6 +62,8 @@ export function createApp(options: AppOptions = {}): express.Express {
     app.use('/api/v1/shipments', createCargotrackImportRouter(locals));
     app.use('/api/v1/shipments', createShipmentRouter(locals));
     app.use('/api/v1/customers', createCustomerRouter(locals));
+    app.use('/api/v1/cash-sessions', createCashSessionRouter(locals));
+    app.use('/api/v1/payments', createPaymentRouter(locals));
     app.use('/api/v1/integrations/cargotrack', createCargoTrackSyncRouter(locals));
   }
 
