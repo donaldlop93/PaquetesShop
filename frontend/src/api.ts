@@ -44,6 +44,21 @@ export interface SystemSettings {
   updatedAt: string;
 }
 
+export interface LockerAdminRequest {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  address: string | null;
+  notes: string | null;
+  status: 'PENDING_REVIEW' | 'PENDING_PROVIDER' | 'ASSIGNED' | 'REJECTED';
+  boxNumber: string | null;
+  customerId: string | null;
+  processedById: string | null;
+  processedAt: string | null;
+  createdAt: string;
+}
+
 export interface ManagedUserBranch {
   id: string;
   code: string;
@@ -989,6 +1004,16 @@ export const api = {
   },
   updateSettings(token: string, input: { autoLockerEnabled?: boolean; cargotrackSyncEnabled?: boolean }): Promise<{ settings: SystemSettings }> {
     return patch('/api/v1/admin/settings', token, input);
+  },
+  listLockerRequests(token: string): Promise<{ requests: LockerAdminRequest[] }> {
+    return request('/api/v1/admin/locker-requests', { method: 'GET' }, token);
+  },
+  updateLockerRequest(
+    token: string,
+    id: string,
+    input: { status: 'PENDING_REVIEW' | 'ASSIGNED' | 'REJECTED'; boxNumber?: string | null; customerId?: string | null },
+  ): Promise<{ request: LockerAdminRequest }> {
+    return patch(`/api/v1/admin/locker-requests/${encodeURIComponent(id)}`, token, input);
   },
   createBranch(token: string, input: CreateBranchInput): Promise<{ branch: BranchDetail }> {
     return post('/api/v1/branches', token, input);

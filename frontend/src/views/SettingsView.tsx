@@ -5,6 +5,7 @@ import {
   type BranchDetail,
   type CreateBranchInput,
   type CreateUserInput,
+  type LockerAdminRequest,
   type ManagedUser,
   type SystemSettings,
   type UpdateBranchInput,
@@ -33,7 +34,7 @@ const ROLE_OPTIONS = ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR', 'REPARTI
 const USERNAME_PATTERN = /^[a-zA-Z0-9._-]{3,40}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type SettingsTab = 'branches' | 'users' | 'rules';
+type SettingsTab = 'branches' | 'users' | 'rules' | 'lockers';
 
 interface SettingsViewProps {
   token: string;
@@ -65,6 +66,10 @@ export function SettingsView({
   const [roleFilter, setRoleFilter] = useState('');
   const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [lockerRequests, setLockerRequests] = useState<LockerAdminRequest[]>([]);
+  const [lockerTarget, setLockerTarget] = useState<LockerAdminRequest | null>(null);
+  const [lockerBox, setLockerBox] = useState('');
+  const [savingLocker, setSavingLocker] = useState(false);
 
   const handleError = useCallback(
     (err: unknown, fallback: string) => {
@@ -104,12 +109,21 @@ export function SettingsView({
     }
   }, [token, handleError]);
 
+  const loadLockers = useCallback(async () => {
+    try {
+      const result = await api.listLockerRequests(token);
+      setLockerRequests(result.requests);
+    } catch (err) {
+      handleError(err, 'No se pudieron cargar las solicitudes de casillero.');
+    }
+  }, [token, handleError]);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
-    await Promise.all([loadBranches(), loadUsers(), loadSettings()]);
+    await Promise.all([loadBranches(), loadUsers(), loadSettings(), loadLockers()]);
     setLoading(false);
-  }, [loadBranches, loadUsers, loadSettings]);
+  }, [loadBranches, loadUsers, loadSettings, loadLockers]);
 
   useEffect(() => {
     void loadAll();
@@ -146,6 +160,22 @@ export function SettingsView({
     void loadBranches();
     void loadUsers();
     void onBranchesChanged();
+  }
+
+  async function processLocker(request: LockerAdminRequest, status: 'ASSIGNED' | 'REJECTED', boxNumber?: string) {
+    setSavingLocker(true);
+    setError(null);
+    try {
+      await api.updateLockerRequest(token, request.id, { status, boxNumber: boxNumber?.trim() || null });
+      setLockerTarget(null);
+      setLockerBox('');
+      showNotice(status === 'ASSIGNED' ? 'Solicitud de casillero asignada.' : 'Solicitud de casillero rechazada.');
+      void loadLockers();
+    } catch (err) {
+      handleError(err, 'No se pudo actualizar la solicitud de casillero.');
+    } finally {
+      setSavingLocker(false);
+    }
   }
 
   async function saveSettings(patch: { autoLockerEnabled?: boolean; cargotrackSyncEnabled?: boolean }) {
@@ -239,10 +269,84 @@ export function SettingsView({
           <Icon name="settings" size={17} />
           Reglas
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'lockers'}
+          className={`tab-button ${tab === 'lockers' ? 'active' : ''}`}
+          onClick={() => setTab('lockers')}
+        >
+          <Icon name="package" size={17} />
+          Casilleros ({lockerRequests.filter((row) => row.status.startsWith('PENDING')).length})
+        </button>
       </div>
 
       {loading ? (
         <div className="loading-block">Cargando configuración…</div>
+      ) : tab === 'lockers' ? (
+        <section className="panel">
+          <div className="toolbar">
+            <div>
+              <h2>Solicitudes de casillero</h2>
+              <p className="muted">Solicitudes recibidas desde el sitio público. Asigna un casillero o rechaza la solicitud.</p>
+            </div>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void loadLockers()}>Actualizar</button>
+          </div>
+          {lockerRequests.length === 0 ? (
+            <div className="empty-state">
+              <span className="empty-icon"><Icon name="package" size={28} /></span>
+              <h3>Sin solicitudes</h3>
+              <p>Las solicitudes del formulario público aparecerán aquí.</p>
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Cliente</th>
+                    <th>Contacto</th>
+                    <th>Dirección / notas</th>
+                    <th>Estado</th>
+                    <th>Casillero</th>
+                    <th aria-label="Acciones" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {lockerRequests.map((request) => (
+                    <tr key={request.id}>
+                      <td>
+                        <strong>{request.fullName}</strong>
+                        <span className="cell-sub">{formatDateTime(request.createdAt)}</span>
+                      </td>
+                      <td>
+                        {request.phone}
+                        {request.email && <span className="cell-sub">{request.email}</span>}
+                      </td>
+                      <td>
+                        {request.address ?? '—'}
+                        {request.notes && <span className="cell-sub">{request.notes}</span>}
+                      </td>
+                      <td>
+                        <span className={`badge ${request.status === 'ASSIGNED' ? 'badge-success' : request.status === 'REJECTED' ? 'badge-danger' : 'badge-warning'}`}>
+                          {request.status === 'PENDING_REVIEW' ? 'Pendiente revisión' : request.status === 'PENDING_PROVIDER' ? 'Pendiente proveedor' : request.status === 'ASSIGNED' ? 'Asignado' : 'Rechazado'}
+                        </span>
+                      </td>
+                      <td>{request.boxNumber ?? '—'}</td>
+                      <td className="cell-actions">
+                        {request.status.startsWith('PENDING') && (
+                          <>
+                            <button type="button" className="btn btn-primary btn-sm" onClick={() => { setLockerTarget(request); setLockerBox(''); }}>Asignar</button>
+                            <button type="button" className="btn btn-secondary btn-sm" disabled={savingLocker} onClick={() => void processLocker(request, 'REJECTED')}>Rechazar</button>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       ) : tab === 'rules' ? (
         <section className="panel">
           <div className="toolbar">
@@ -506,6 +610,27 @@ export function SettingsView({
           onSaved={handleUserSaved}
           onUnauthorized={onUnauthorized}
         />
+      )}
+      {lockerTarget && (
+        <Modal
+          title="Asignar casillero"
+          subtitle={`${lockerTarget.fullName} · ${lockerTarget.phone}`}
+          onClose={() => setLockerTarget(null)}
+          size="sm"
+          footer={
+            <>
+              <button type="button" className="btn btn-secondary" onClick={() => setLockerTarget(null)} disabled={savingLocker}>Cancelar</button>
+              <button type="button" className="btn btn-primary" disabled={savingLocker} onClick={() => void processLocker(lockerTarget, 'ASSIGNED', lockerBox)}>
+                {savingLocker ? 'Guardando…' : 'Asignar'}
+              </button>
+            </>
+          }
+        >
+          <div className="field">
+            <label htmlFor="locker-box-number">Número de casillero / box</label>
+            <input id="locker-box-number" value={lockerBox} onChange={(event) => setLockerBox(event.target.value)} maxLength={80} placeholder="BOX-..." />
+          </div>
+        </Modal>
       )}
       {resetTarget && (
         <ResetPasswordModal
