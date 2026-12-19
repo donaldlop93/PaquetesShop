@@ -72,6 +72,8 @@ services:
       dockerfile: frontend/Dockerfile
     restart: unless-stopped
     mem_limit: 64m
+    ports:
+      - "127.0.0.1:8088:80"
     networks:
       - edge_net
     depends_on:
@@ -79,28 +81,6 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
-
-  gateway:
-    image: caddy:2.8-alpine
-    restart: unless-stopped
-    mem_limit: 128m
-    ports:
-      - "127.0.0.1:8088:80"
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-    networks:
-      - edge_net
-    depends_on:
-      backend:
-        condition: service_healthy
-      frontend:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:2019/config/"]
       interval: 10s
       timeout: 5s
       retries: 5
