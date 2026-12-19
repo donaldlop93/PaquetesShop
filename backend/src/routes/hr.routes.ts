@@ -99,6 +99,9 @@ const employeeCreateSchema = z
 
 const employeeUpdateSchema = z
   .object({
+    nationalId: z.string().trim().min(3).max(40).optional(),
+    inssNumber: z.string().trim().max(40).nullish(),
+    hireDate: dateField.optional(),
     baseSalaryNio: moneyPositive.optional(),
     isCourier: z.boolean().optional(),
     vehiclePlate: z.string().trim().max(20).nullish(),

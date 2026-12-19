@@ -48,6 +48,8 @@ describe('MITRAB benefits engine', () => {
   it('caps Art. 45 severance at 150 days and prorates fractions over 360 days', () => {
     expect(calculateSeverance({ hireDate: '2023-01-01', asOfDate: '2025-12-16' }).days).toBe('90.00');
     expect(calculateSeverance({ hireDate: '2022-01-01', asOfDate: '2026-01-01' }).days).toBe('111.17');
+    expect(calculateSeverance({ hireDate: '2021-01-01', asOfDate: '2025-12-06' }).days).toBe('130.00');
+    expect(calculateSeverance({ hireDate: '2021-01-01', asOfDate: '2026-01-01' }).days).toBe('131.44');
     expect(calculateSeverance({ hireDate: '2020-01-01', asOfDate: '2026-01-01' }).days).toBe('150.00');
     const fraction = calculateSeverance({ hireDate: '2022-07-02', asOfDate: '2026-01-01' });
     expect(Number(fraction.days)).toBeGreaterThan(100);
@@ -84,5 +86,6 @@ describe('MITRAB benefits engine', () => {
     expect(calculateIrAnnual({ annualTaxableNio: '600000.00', brackets: config.irBracketsJson })).toBe('112500.00');
     expect(calculateIrMonthly({ grossNio: '20000.00', config })).toBe('1636.67');
     expect(calculateIrMonthly({ grossNio: '8000.00', config })).toBe('0.00');
+    expect(() => calculateIrAnnual({ annualTaxableNio: '200000.00', brackets: [] })).toThrow('IR_BRACKETS_INVALID');
   });
 });

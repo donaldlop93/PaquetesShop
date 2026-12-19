@@ -47,7 +47,7 @@ export function calculateSeverance(input: {
   let rawDays: ReturnType<typeof toDecimal>;
   if (fullYears < 3) {
     rawDays = toDecimal(fullYears).mul(30).plus(toDecimal(remainderDays).div(360).mul(30));
-  } else if (fullYears < 5) {
+  } else if (fullYears < 6) {
     rawDays = toDecimal(90)
       .plus(toDecimal(fullYears - 3).mul(20))
       .plus(toDecimal(remainderDays).div(360).mul(20));
@@ -145,7 +145,7 @@ export function calculateIrAnnual(input: { annualTaxableNio: NumericValue; brack
   const annual = roundHalfUp(numeric(input.annualTaxableNio));
   if (annual.lte(0)) return '0.00';
   const brackets = parseBrackets(input.brackets);
-  if (brackets.length === 0) return '0.00';
+  if (brackets.length === 0) throw new Error('IR_BRACKETS_INVALID');
   let previousLimit = toDecimal(0);
   for (const bracket of brackets) {
     const upper = bracket.upTo === null ? null : toDecimal(bracket.upTo);

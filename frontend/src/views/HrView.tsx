@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   api,
   ApiError,
@@ -12,6 +12,13 @@ import {
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { describeError, formatDate, formatDateTime, formatMoney, nicaraguaTodayDateOnly } from '../lib/format';
+import {
+  createIndexedDbAttendanceStore,
+  enqueuePendingAttendance,
+  syncPendingAttendance,
+  type AttendanceOfflineStore,
+  type PendingAttendance,
+} from '../lib/attendance-offline';
 
 type Tab = 'attendance' | 'leave' | 'employees' | 'benefits';
 
@@ -26,6 +33,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   BRANCH_INACTIVE: 'La sucursal no está activa.',
   INVALID_DATE: 'La fecha no es válida.',
   INVALID_DATE_RANGE: 'La fecha final debe ser igual o posterior a la inicial.',
+  LEAVE_DATE_OVERLAP: 'Ya existe una solicitud de permiso pendiente o aprobada en esas fechas.',
   INVALID_SALARY: 'El salario debe ser mayor que cero.',
   INSUFFICIENT_VACATION_BALANCE: 'No hay saldo de vacaciones suficiente para esas fechas.',
   LEAVE_REQUEST_ALREADY_RESOLVED: 'La solicitud ya fue aprobada o rechazada.',
@@ -33,6 +41,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   PAYROLL_CONFIG_MISSING: 'No hay configuración de nómina activa.',
   VALIDATION_ERROR: 'Revisa los campos del formulario.',
   TOO_MANY_REQUESTS: 'Demasiadas solicitudes. Espera un momento.',
+  SYNC_FAILED: 'No se pudieron sincronizar las marcas pendientes; se reintentará al recuperar conexión.',
 };
 
 const ATTENDANCE_LABELS: Record<string, string> = {
@@ -81,6 +90,9 @@ export function HrView({
   const [leaveModal, setLeaveModal] = useState(false);
   const [employeeModal, setEmployeeModal] = useState<Employee | 'new' | null>(null);
   const [correctRecord, setCorrectRecord] = useState<AttendanceRecord | null>(null);
+  const [offlineStore] = useState<AttendanceOfflineStore>(() => createIndexedDbAttendanceStore());
+  const [pendingOffline, setPendingOffline] = useState<PendingAttendance[]>([]);
+  const syncingRef = useRef(false);
   const isSupervisor = role === 'ADMIN' || role === 'CONTADOR';
   const isAdmin = role === 'ADMIN';
 
@@ -113,6 +125,45 @@ export function HrView({
     setNotice(null);
     void load();
   }, [load]);
+
+  const refreshOffline = useCallback(async () => {
+    try {
+      setPendingOffline(await offlineStore.list());
+    } catch {
+      setPendingOffline([]);
+    }
+  }, [offlineStore]);
+
+  const syncOffline = useCallback(async () => {
+    if (syncingRef.current) return;
+    syncingRef.current = true;
+    try {
+      const result = await syncPendingAttendance(offlineStore, (payload) => api.recordAttendance(token, payload));
+      if (result.authFailed) {
+        onUnauthorized();
+        return;
+      }
+      if (result.synced > 0) {
+        notify(`${result.synced} marca(s) offline sincronizada(s).`);
+        void load();
+      }
+      if (result.remaining > 0 && result.synced === 0) {
+        setError(ERROR_MESSAGES.SYNC_FAILED ?? 'No se pudieron sincronizar las marcas pendientes.');
+      }
+      await refreshOffline();
+    } catch {
+      await refreshOffline();
+    } finally {
+      syncingRef.current = false;
+    }
+  }, [offlineStore, token, onUnauthorized, load, refreshOffline]);
+
+  useEffect(() => {
+    void refreshOffline();
+    const handleOnline = () => void syncOffline();
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [refreshOffline, syncOffline]);
 
   useEffect(() => {
     setPreview(null);
@@ -178,11 +229,21 @@ export function HrView({
               <h2>Marcas de asistencia</h2>
               <p className="muted">Todo intento se registra con distancia, precisión y banderas de geocerca o precisión baja.</p>
             </div>
-            <button type="button" className="btn btn-primary" onClick={() => setPunchModal(true)}>
-              <Icon name="mapPin" size={17} />
-              Marcar asistencia
-            </button>
+            <div className="toolbar-actions">
+              {pendingOffline.length > 0 && (
+                <button type="button" className="btn btn-secondary" onClick={() => void syncOffline()}>
+                  Sincronizar pendientes ({pendingOffline.length})
+                </button>
+              )}
+              <button type="button" className="btn btn-primary" onClick={() => setPunchModal(true)}>
+                <Icon name="mapPin" size={17} />
+                Marcar asistencia
+              </button>
+            </div>
           </div>
+          {pendingOffline.length > 0 && (
+            <p className="alert alert-warning">Hay {pendingOffline.length} marca(s) guardadas en este dispositivo pendientes de sincronizar.</p>
+          )}
           {loading ? (
             <div className="loading-block">Cargando asistencias…</div>
           ) : records.length === 0 ? (
@@ -217,7 +278,7 @@ export function HrView({
                         {record.isOfflineSync && <span className="cell-sub">Sincronizado offline</span>}
                       </td>
                       <td className="tabular">
-                        {record.distanceMeters} m / ±{record.accuracyMeters} m
+                        {record.distanceMeters} m / {record.accuracyMeters === '0.00' && record.lowAccuracyFlag ? 'sin precisión' : `±${record.accuracyMeters} m`}
                       </td>
                       <td>
                         <span className={`badge ${record.outOfGeofenceFlag ? 'badge-danger' : 'badge-success'}`}>
@@ -452,11 +513,17 @@ export function HrView({
       {punchModal && (
         <AttendancePunchModal
           token={token}
+          store={offlineStore}
           onClose={() => setPunchModal(false)}
           onSaved={(record) => {
             setPunchModal(false);
             notify(`Asistencia registrada: ${ATTENDANCE_LABELS[record.type] ?? record.type} (${record.distanceMeters} m).`);
             void load();
+          }}
+          onQueued={() => {
+            setPunchModal(false);
+            notify('Sin conexión: marca guardada en IndexedDB. Se sincronizará al recuperar señal.');
+            void refreshOffline();
           }}
           onUnauthorized={onUnauthorized}
         />
@@ -520,13 +587,17 @@ export function HrView({
 
 function AttendancePunchModal({
   token,
+  store,
   onClose,
   onSaved,
+  onQueued,
   onUnauthorized,
 }: {
   token: string;
+  store: AttendanceOfflineStore;
   onClose: () => void;
   onSaved: (record: AttendanceRecord) => void;
+  onQueued: () => void;
   onUnauthorized: () => void;
 }) {
   const [type, setType] = useState<AttendanceType>('CHECK_IN');
@@ -544,9 +615,9 @@ function AttendancePunchModal({
     setSubmitting(true);
     try {
       const position = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000 });
+        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
       });
-      const result = await api.recordAttendance(token, {
+      const payload = {
         idempotencyKey,
         type,
         latitude: position.coords.latitude,
@@ -554,14 +625,30 @@ function AttendancePunchModal({
         accuracyMeters: Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : null,
         clientRecordedAt: new Date().toISOString(),
         isOfflineSync: false,
-      });
-      onSaved(result.record);
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await enqueuePendingAttendance(store, payload);
+        onQueued();
+        return;
+      }
+      try {
+        const result = await api.recordAttendance(token, payload);
+        onSaved(result.record);
+      } catch (err) {
+        if (err instanceof ApiError) throw err;
+        if (err instanceof TypeError) {
+          await enqueuePendingAttendance(store, payload);
+          onQueued();
+          return;
+        }
+        throw err;
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();
         return;
       }
-      if (err && typeof err === 'object' && 'code' in err) {
+      if (!(err instanceof ApiError) && err && typeof err === 'object' && 'code' in err) {
         setError('No se pudo obtener el GPS. Activa la ubicación e inténtalo de nuevo.');
       } else {
         setError(describeError(err, ERROR_MESSAGES, 'No se pudo registrar la asistencia.'));

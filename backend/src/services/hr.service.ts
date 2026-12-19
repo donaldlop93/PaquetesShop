@@ -56,6 +56,9 @@ export interface CreateEmployeeInput {
 }
 
 export interface UpdateEmployeeInput {
+  nationalId?: string;
+  inssNumber?: string | null;
+  hireDate?: string;
   baseSalaryNio?: string;
   isCourier?: boolean;
   vehiclePlate?: string | null;
@@ -127,34 +130,78 @@ export async function createEmployee(prisma: PrismaClient, input: CreateEmployee
 export async function updateEmployee(prisma: PrismaClient, id: string, input: UpdateEmployeeInput, actor: AuthContext, ipAddress: string | null) {
   const existing = await prisma.employeeProfile.findUnique({ where: { id } });
   if (!existing) throw new HttpError(404, 'EMPLOYEE_NOT_FOUND');
+  if (input.hireDate !== undefined && !isDateOnlyString(input.hireDate)) throw new HttpError(422, 'INVALID_DATE');
   if (input.terminationDate && !isDateOnlyString(input.terminationDate)) throw new HttpError(422, 'INVALID_DATE');
+  const effectiveHire = input.hireDate ? dateOnlyToUtcDate(input.hireDate) : existing.hireDate;
+  const effectiveTermination =
+    input.terminationDate === undefined
+      ? existing.terminationDate
+      : input.terminationDate
+        ? dateOnlyToUtcDate(input.terminationDate)
+        : null;
+  if (effectiveTermination && effectiveTermination.getTime() < effectiveHire.getTime()) {
+    throw new HttpError(422, 'INVALID_DATE_RANGE');
+  }
   if (input.baseSalaryNio !== undefined && !roundHalfUp(input.baseSalaryNio).gt(0)) {
     throw new HttpError(422, 'INVALID_SALARY');
   }
-  return prisma.$transaction(async (tx) => {
-    const updated = await tx.employeeProfile.update({
-      where: { id },
-      data: {
-        ...(input.baseSalaryNio !== undefined ? { baseSalaryNio: roundHalfUp(input.baseSalaryNio).toFixed(2) } : {}),
-        ...(input.isCourier !== undefined ? { isCourier: input.isCourier } : {}),
-        ...(input.vehiclePlate !== undefined ? { vehiclePlate: input.vehiclePlate?.trim() || null } : {}),
-        ...(input.outsideGeofenceOk !== undefined ? { outsideGeofenceOk: input.outsideGeofenceOk } : {}),
-        ...(input.terminationDate !== undefined
-          ? { terminationDate: input.terminationDate ? dateOnlyToUtcDate(input.terminationDate) : null }
-          : {}),
-      },
-      include: employeeInclude,
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const updated = await tx.employeeProfile.update({
+        where: { id },
+        data: {
+          ...(input.nationalId !== undefined ? { nationalId: input.nationalId } : {}),
+          ...(input.inssNumber !== undefined ? { inssNumber: input.inssNumber?.trim() || null } : {}),
+          ...(input.hireDate !== undefined ? { hireDate: dateOnlyToUtcDate(input.hireDate) } : {}),
+          ...(input.baseSalaryNio !== undefined ? { baseSalaryNio: roundHalfUp(input.baseSalaryNio).toFixed(2) } : {}),
+          ...(input.isCourier !== undefined ? { isCourier: input.isCourier } : {}),
+          ...(input.vehiclePlate !== undefined ? { vehiclePlate: input.vehiclePlate?.trim() || null } : {}),
+          ...(input.outsideGeofenceOk !== undefined ? { outsideGeofenceOk: input.outsideGeofenceOk } : {}),
+          ...(input.terminationDate !== undefined
+            ? { terminationDate: input.terminationDate ? dateOnlyToUtcDate(input.terminationDate) : null }
+            : {}),
+        },
+        include: employeeInclude,
+      });
+      await writeAuditLog(tx, {
+        userId: actor.userId,
+        action: 'EMPLOYEE_UPDATED',
+        entityType: 'EmployeeProfile',
+        entityId: id,
+        metadata: {
+          changes: Object.keys(input),
+          before: {
+            nationalId: existing.nationalId,
+            inssNumber: existing.inssNumber,
+            hireDate: formatDateOnly(existing.hireDate),
+            terminationDate: existing.terminationDate ? formatDateOnly(existing.terminationDate) : null,
+            baseSalaryNio: existing.baseSalaryNio.toFixed(2),
+            isCourier: existing.isCourier,
+            vehiclePlate: existing.vehiclePlate,
+            outsideGeofenceOk: existing.outsideGeofenceOk,
+          },
+          after: {
+            nationalId: updated.nationalId,
+            inssNumber: updated.inssNumber,
+            hireDate: formatDateOnly(updated.hireDate),
+            terminationDate: updated.terminationDate ? formatDateOnly(updated.terminationDate) : null,
+            baseSalaryNio: updated.baseSalaryNio.toFixed(2),
+            isCourier: updated.isCourier,
+            vehiclePlate: updated.vehiclePlate,
+            outsideGeofenceOk: updated.outsideGeofenceOk,
+          },
+        },
+        ipAddress,
+      });
+      return updated;
     });
-    await writeAuditLog(tx, {
-      userId: actor.userId,
-      action: 'EMPLOYEE_UPDATED',
-      entityType: 'EmployeeProfile',
-      entityId: id,
-      metadata: { changes: Object.keys(input) },
-      ipAddress,
-    });
-    return updated;
-  });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      throw new HttpError(409, 'EMPLOYEE_CONFLICT');
+    }
+    throw error;
+  }
 }
 
 export interface AttendanceInput {
@@ -223,7 +270,7 @@ export async function recordAttendance(
     input.longitude,
   );
   const distance = roundHalfUp(rawDistance);
-  const outOfGeofenceFlag = rawDistance > employee.branch.geofenceRadiusM;
+  const outOfGeofenceFlag = distance.gt(employee.branch.geofenceRadiusM);
 
   try {
     const created = await prisma.$transaction(async (tx) => {
@@ -391,6 +438,32 @@ export async function createLeaveRequest(prisma: PrismaClient, input: LeaveReque
     if (toDecimal(balance.balanceDays).lt(days)) throw new HttpError(422, 'INSUFFICIENT_VACATION_BALANCE');
   }
   const leave = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`employee-leave:${employee.id}`}))::text AS lock`;
+    const overlap = await tx.leaveRequest.findFirst({
+      where: {
+        employeeId: employee.id,
+        status: { in: ['PENDING', 'APPROVED'] },
+        startDate: { lte: end },
+        endDate: { gte: start },
+      },
+      select: { id: true },
+    });
+    if (overlap) throw new HttpError(422, 'LEAVE_DATE_OVERLAP');
+    if (input.type === 'VACATION') {
+      const fresh = await tx.employeeProfile.findUnique({ where: { id: employee.id } });
+      if (!fresh) throw new HttpError(422, 'EMPLOYEE_PROFILE_REQUIRED');
+      const pending = await tx.leaveRequest.aggregate({
+        where: { employeeId: employee.id, type: 'VACATION', status: 'PENDING', startDate: { gte: start } },
+        _sum: { daysCount: true },
+      });
+      const balance = calculateVacationBalance({
+        hireDate: formatDateOnly(fresh.hireDate),
+        asOfDate: input.startDate,
+        vacationDaysTaken: fresh.vacationDaysTaken.toFixed(2),
+      });
+      const available = toDecimal(balance.balanceDays).minus(pending._sum.daysCount?.toString() ?? '0');
+      if (available.lt(days)) throw new HttpError(422, 'INSUFFICIENT_VACATION_BALANCE');
+    }
     const created = await tx.leaveRequest.create({
       data: {
         employeeId: employee.id,
@@ -456,11 +529,24 @@ export async function resolveLeaveRequest(
     const leave = await tx.leaveRequest.findUnique({ where: { id }, include: leaveInclude });
     if (!leave) throw new HttpError(404, 'LEAVE_REQUEST_NOT_FOUND');
     if (leave.status !== 'PENDING') throw new HttpError(409, 'LEAVE_REQUEST_ALREADY_RESOLVED');
-    if (decision === 'APPROVED' && leave.type === 'VACATION') {
-      await tx.employeeProfile.update({
-        where: { id: leave.employeeId },
-        data: { vacationDaysTaken: { increment: leave.daysCount } },
-      });
+    if (decision === 'APPROVED') {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`employee-leave:${leave.employeeId}`}))::text AS lock`;
+      if (leave.type === 'VACATION') {
+        const employee = await tx.employeeProfile.findUnique({ where: { id: leave.employeeId } });
+        if (!employee) throw new HttpError(422, 'EMPLOYEE_PROFILE_REQUIRED');
+        const balance = calculateVacationBalance({
+          hireDate: formatDateOnly(employee.hireDate),
+          asOfDate: formatDateOnly(leave.startDate),
+          vacationDaysTaken: employee.vacationDaysTaken.toFixed(2),
+        });
+        if (toDecimal(balance.balanceDays).lt(leave.daysCount.toString())) {
+          throw new HttpError(422, 'INSUFFICIENT_VACATION_BALANCE');
+        }
+        await tx.employeeProfile.update({
+          where: { id: leave.employeeId },
+          data: { vacationDaysTaken: { increment: leave.daysCount } },
+        });
+      }
     }
     const updated = await tx.leaveRequest.update({
       where: { id },
