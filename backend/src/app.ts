@@ -38,9 +38,11 @@ export function createApp(options: AppOptions = {}): express.Express {
   });
 
   app.use('/api/v1', createGlobalLimiter());
-  app.use('/api/v1/auth', createAuthRouter(locals));
-  app.use('/api/v1/branches', createBranchRouter(locals));
-  app.use('/api/v1/users', createUserRouter(locals));
+  if (locals.jwtSecret) {
+    app.use('/api/v1/auth', createAuthRouter(locals));
+    app.use('/api/v1/branches', createBranchRouter(locals));
+    app.use('/api/v1/users', createUserRouter(locals));
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ error: 'NOT_FOUND' });
