@@ -9,7 +9,8 @@ import { createPayment, getPayment, serializePayment } from '../services/payment
 const amountField = z
   .union([z.string(), z.number().finite()])
   .transform((value) => String(value).trim())
-  .pipe(z.string().regex(/^(?:0*[1-9]\d*)(?:\.\d{1,2})?$/));
+  .pipe(z.string().regex(/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/))
+  .refine((value) => !/^0(?:\.0{1,2})?$/.test(value), { message: 'Amount must be positive' });
 
 const createPaymentSchema = z
   .object({
@@ -39,7 +40,7 @@ const createPaymentSchema = z
           })
           .strict(),
       )
-      .min(1)
+      .min(0)
       .max(20),
     useCredit: z.boolean().optional(),
     creditExceptionReason: z.string().trim().max(300).nullable().optional(),

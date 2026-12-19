@@ -417,6 +417,159 @@ describe('payment routes', () => {
     expect(await prisma.payment.count({ where: { customerId: { in: [disabled.id, limited.id] } } })).toBe(0);
   });
 
+  it('rejects FX-underpaid/overpaid USD residuals and changed idempotency intent', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', branch.id);
+    const auth = tokenFor(cashier, branch.id);
+    const sessionId = await openSession(auth, branch.id);
+    const customer = await makeCustomer();
+    const shipment = await createShipment(auth, branch.id, customer.id, '1');
+    const total = shipment.totalBaseNio;
+
+    const underpaid = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        cashSessionId: sessionId,
+        customerId: customer.id,
+        allocations: [{ shipmentId: shipment.id, amountBaseNio: total }],
+        tenders: [{ method: 'CASH_USD', currency: 'USD', amountOrig: '5.00' }],
+      });
+    expect(underpaid.status).toBe(422);
+    expect(underpaid.body.error).toBe('UNDERPAYMENT_FX');
+
+    const overpaid = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        cashSessionId: sessionId,
+        customerId: customer.id,
+        allocations: [{ shipmentId: shipment.id, amountBaseNio: total }],
+        tenders: [{ method: 'CASH_USD', currency: 'USD', amountOrig: '10.00' }],
+      });
+    expect(overpaid.status).toBe(422);
+    expect(overpaid.body.error).toBe('OVERPAYMENT');
+
+    const key = crypto.randomUUID();
+    const baseBody = {
+      idempotencyKey: key,
+      cashSessionId: sessionId,
+      customerId: customer.id,
+      allocations: [{ shipmentId: shipment.id, amountBaseNio: '0.50' }],
+      tenders: [{ method: 'CASH_NIO', currency: 'NIO', amountOrig: '0.50' }],
+    };
+    const createdPayment = await request(app).post('/api/v1/payments').set('Authorization', auth).send(baseBody);
+    expect(createdPayment.status, JSON.stringify(createdPayment.body)).toBe(201);
+    created.paymentIds.push(createdPayment.body.payment.id);
+
+    const changedIntent = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({ ...baseBody, useCredit: true, creditExceptionReason: 'cambio posterior' });
+    expect(changedIntent.status).toBe(409);
+    expect(changedIntent.body.error).toBe('IDEMPOTENCY_CONFLICT');
+
+    const changedBranch = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({ ...baseBody, branchId: 'otra-sucursal' });
+    expect(changedBranch.status).toBe(409);
+    expect(changedBranch.body.error).toBe('IDEMPOTENCY_CONFLICT');
+  });
+
+  it('allows full credit without tenders and rejects new credit over an existing ledger balance', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', branch.id);
+    const auth = tokenFor(cashier, branch.id);
+    const customer = await makeCustomer({ creditEnabled: true, creditLimitNio: '5000.00' });
+    const shipment = await createShipment(auth, branch.id, customer.id, '1');
+
+    const fullCredit = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        customerId: customer.id,
+        allocations: [{ shipmentId: shipment.id, amountBaseNio: shipment.totalBaseNio }],
+        tenders: [],
+        useCredit: true,
+      });
+    expect(fullCredit.status, JSON.stringify(fullCredit.body)).toBe(201);
+    created.paymentIds.push(fullCredit.body.payment.id);
+    expect(fullCredit.body.payment.creditAmountNio).toBe(shipment.totalBaseNio);
+    expect(fullCredit.body.payment.tenders).toHaveLength(0);
+
+    const sessionId = await openSession(auth, branch.id);
+    const secondShipment = await createShipment(auth, branch.id, customer.id, '1');
+    const stackedCredit = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        cashSessionId: sessionId,
+        customerId: customer.id,
+        allocations: [{ shipmentId: shipment.id, amountBaseNio: '10.00' }],
+        tenders: [{ method: 'CASH_NIO', currency: 'NIO', amountOrig: '5.00' }],
+        useCredit: true,
+      });
+    expect(stackedCredit.status).toBe(422);
+    expect(stackedCredit.body.error).toBe('CREDIT_ON_EXISTING_BALANCE');
+    expect(await prisma.payment.count({ where: { customerId: customer.id } })).toBe(1);
+    expect(secondShipment.id).toBeTruthy();
+  });
+
+  it('applies cash to the oldest customer ledger entry even when it belongs to another shipment', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', branch.id);
+    const auth = tokenFor(cashier, branch.id);
+    const sessionId = await openSession(auth, branch.id);
+    const customer = await makeCustomer({ creditEnabled: true, creditLimitNio: '5000.00' });
+    const olderShipment = await createShipment(auth, branch.id, customer.id, '1');
+    const newerShipment = await createShipment(auth, branch.id, customer.id, '2');
+
+    const createCredit = async (shipmentId: string, total: string) => {
+      const response = await request(app)
+        .post('/api/v1/payments')
+        .set('Authorization', auth)
+        .send({
+          idempotencyKey: crypto.randomUUID(),
+          customerId: customer.id,
+          allocations: [{ shipmentId, amountBaseNio: total }],
+          tenders: [],
+          useCredit: true,
+        });
+      expect(response.status, JSON.stringify(response.body)).toBe(201);
+      created.paymentIds.push(response.body.payment.id);
+      return prisma.customerLedgerEntry.findFirstOrThrow({ where: { paymentId: response.body.payment.id } });
+    };
+    const olderLedger = await createCredit(olderShipment.id, olderShipment.totalBaseNio);
+    const newerLedger = await createCredit(newerShipment.id, newerShipment.totalBaseNio);
+    await prisma.customerLedgerEntry.update({
+      where: { id: olderLedger.id },
+      data: { dueDate: new Date(Date.now() - 86400000), status: 'OVERDUE' },
+    });
+
+    const settleNewer = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        cashSessionId: sessionId,
+        customerId: customer.id,
+        allocations: [{ shipmentId: newerShipment.id, amountBaseNio: olderShipment.totalBaseNio }],
+        tenders: [{ method: 'CASH_NIO', currency: 'NIO', amountOrig: olderShipment.totalBaseNio }],
+      });
+    expect(settleNewer.status, JSON.stringify(settleNewer.body)).toBe(201);
+    created.paymentIds.push(settleNewer.body.payment.id);
+    const paidOlder = await prisma.customerLedgerEntry.findUniqueOrThrow({ where: { id: olderLedger.id } });
+    const stillOpenNewer = await prisma.customerLedgerEntry.findUniqueOrThrow({ where: { id: newerLedger.id } });
+    expect(paidOlder.balanceNio.toFixed(2)).toBe('0.00');
+    expect(paidOlder.status).toBe('PAID');
+    expect(stillOpenNewer.balanceNio.toFixed(2)).toBe(newerLedger.balanceNio.toFixed(2));
+  });
+
   it('validates customer batch, allocation balance, cash session and branch scope', async () => {
     const branch = await mainBranch();
     const cashier = await makeUser('CAJERO', branch.id);

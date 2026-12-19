@@ -205,10 +205,16 @@ export async function closeCashSession(
     });
 
     const overageIds: string[] = [];
-    const overageRecords: Array<{ currency: Currency; amount: ReturnType<typeof toDecimal> }> = [];
-    if (overageNio.gt(0)) overageRecords.push({ currency: 'NIO', amount: overageNio });
-    if (overageUsd.gt(0)) overageRecords.push({ currency: 'USD', amount: overageUsd });
-    for (const overage of overageRecords) {
+    const overageRecords: Array<{ id: string; currency: Currency; amount: ReturnType<typeof toDecimal> }> = [];
+    if (overageUsd.gt(0) && !rateUsed) {
+      const resolved = await resolveRateInTx(tx);
+      rateUsed = resolved.rate;
+      rateDate = resolved.rateDate;
+    }
+    for (const overage of [
+      ...(overageNio.gt(0) ? [{ currency: 'NIO' as const, amount: overageNio }] : []),
+      ...(overageUsd.gt(0) ? [{ currency: 'USD' as const, amount: overageUsd }] : []),
+    ]) {
       const record = await tx.cashOverage.create({
         data: {
           branchId: session.branchId,
@@ -220,6 +226,68 @@ export async function closeCashSession(
         },
       });
       overageIds.push(record.id);
+      overageRecords.push({ ...overage, id: record.id });
+    }
+
+    let overageJournalEntryId: string | null = null;
+    if (overageRecords.length > 0) {
+      const lines = [] as Array<Record<string, unknown>>;
+      for (const overage of overageRecords) {
+        if (overage.currency === 'NIO') {
+          lines.push({
+            accountCode: '1101.01',
+            debitBase: overage.amount.toFixed(2),
+            creditBase: '0.00',
+            currency: 'NIO',
+            amountOriginal: overage.amount.toFixed(2),
+            exchangeRate: '1.0000',
+            memo: `Sobrante arqueo caja NIO ${session.id}`,
+          });
+          lines.push({
+            accountCode: '2104.03',
+            debitBase: '0.00',
+            creditBase: overage.amount.toFixed(2),
+            currency: 'NIO',
+            amountOriginal: overage.amount.toFixed(2),
+            exchangeRate: '1.0000',
+            memo: `Sobrante de caja por identificar ${session.id}`,
+          });
+        } else {
+          const usdBase = roundHalfUp(overage.amount.mul(rateUsed ?? toDecimal(1)));
+          lines.push({
+            accountCode: '1101.02',
+            debitBase: usdBase.toFixed(2),
+            creditBase: '0.00',
+            currency: 'USD',
+            amountOriginal: overage.amount.toFixed(2),
+            exchangeRate: (rateUsed ?? toDecimal(1)).toFixed(4),
+            memo: `Sobrante arqueo caja USD ${session.id}`,
+          });
+          lines.push({
+            accountCode: '2104.03',
+            debitBase: '0.00',
+            creditBase: usdBase.toFixed(2),
+            currency: 'NIO',
+            amountOriginal: usdBase.toFixed(2),
+            exchangeRate: '1.0000',
+            memo: `Sobrante de caja por identificar ${session.id}`,
+          });
+        }
+      }
+      const overageEntry = await postJournalEntryInTransaction(tx, {
+        entryDate: nicaraguaToday(),
+        branchId: session.branchId,
+        sourceModule: 'CASH_OVERAGE',
+        sourceId: session.id,
+        description: `Arqueo ciego caja ${session.id} - sobrante pendiente por identificar`,
+        createdById: actor.userId,
+        lines: lines as never,
+      });
+      overageJournalEntryId = overageEntry.id;
+      await tx.cashOverage.updateMany({
+        where: { id: { in: overageIds } },
+        data: { journalEntryId: overageEntry.id },
+      });
     }
 
     let receivableId: string | null = null;
@@ -308,6 +376,7 @@ export async function closeCashSession(
         varianceNio: varianceNio.toFixed(2),
         varianceUsd: varianceUsd.toFixed(2),
         overageIds,
+        overageJournalEntryId,
         receivableId,
         journalEntryId,
       },

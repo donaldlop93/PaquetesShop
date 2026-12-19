@@ -64,6 +64,7 @@ const ACCOUNTS: Array<{ code: string; name: string; type: AccountType }> = [
   { code: '2103.02', name: 'Fondos de Terceros en Custodia (Mandados)', type: 'LIABILITY' },
   { code: '2104.01', name: 'Nómina Neta por Pagar', type: 'LIABILITY' },
   { code: '2104.02', name: 'Retenciones INSS Laboral + Patronal + INATEC + IR por Pagar', type: 'LIABILITY' },
+  { code: '2104.03', name: 'Sobrantes de Caja por Identificar (pendiente revisión)', type: 'LIABILITY' },
   { code: '2105.01', name: 'Provisión Vacaciones por Pagar (MITRAB Art. 76)', type: 'LIABILITY' },
   { code: '2105.02', name: 'Provisión Décimo Tercer Mes / Aguinaldo (Art. 93)', type: 'LIABILITY' },
   { code: '2105.03', name: 'Provisión Indemnización Antigüedad (Art. 45)', type: 'LIABILITY' },

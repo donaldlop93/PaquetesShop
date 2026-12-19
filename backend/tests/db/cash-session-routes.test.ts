@@ -299,6 +299,7 @@ describe('cash session routes', () => {
     expect(overage).toHaveLength(1);
     expect(overage[0]?.status).toBe('PENDING_REVIEW');
     expect(overage[0]?.amountNio.toFixed(2)).toBe('5.00');
+    expect(overage[0]?.journalEntryId).not.toBeNull();
     const receivable = await prisma.employeeReceivable.findFirstOrThrow({ where: { cashSessionId: open.body.session.id } });
     expect(receivable.amountNio.toFixed(2)).toBe('36.62');
 
@@ -309,6 +310,25 @@ describe('cash session routes', () => {
     expect(entry.lines.some((line) => line.account.code === '4202.01')).toBe(false);
     expect(entry.lines.find((line) => line.account.code === '1103.02')?.debitBase.toFixed(2)).toBe('36.62');
     expect(entry.lines.find((line) => line.account.code === '1101.02')?.creditBase.toFixed(2)).toBe('36.62');
+
+    const overageEntry = await prisma.journalEntry.findFirstOrThrow({
+      where: { sourceModule: 'CASH_OVERAGE', sourceId: open.body.session.id },
+      include: { lines: { include: { account: true } } },
+    });
+    expect(overageEntry.lines.some((line) => line.account.code === '4202.01')).toBe(false);
+    expect(overageEntry.lines.find((line) => line.account.code === '1101.01')?.debitBase.toFixed(2)).toBe('5.00');
+    expect(overageEntry.lines.find((line) => line.account.code === '2104.03')?.creditBase.toFixed(2)).toBe('5.00');
+  });
+
+  it('validates money field bounds on open and close', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', [branch.id], true);
+    const auth = tokenFor(cashier.user, branch.id, cashier.employeeId);
+    const tooLarge = await request(app)
+      .post('/api/v1/cash-sessions/open')
+      .set('Authorization', auth)
+      .send({ branchId: branch.id, openingCashNio: '9999999999999.99', openingCashUsd: '0.00' });
+    expect(tooLarge.status).toBe(400);
   });
 
   it('rejects a shortage without cashier employee profile and leaves the session open', async () => {

@@ -70,15 +70,26 @@ function addCalendarDays(date: Date, days: number): Date {
   return dateOnlyToUtcDate(formatDateOnly(next));
 }
 
+function normalizeReason(reason: string | null | undefined): string | null {
+  const trimmed = reason?.trim();
+  return trimmed ? trimmed : null;
+}
+
 function canonicalPayload(input: {
+  branchId: string;
   customerId: string;
   cashSessionId: string | null;
+  useCredit: boolean;
+  creditExceptionReason: string | null;
   allocations: Array<{ shipmentId: string; amountBaseNio: Prisma.Decimal | string }>;
   tenders: Array<{ method: TenderMethod; currency: Currency; amountOrig: Prisma.Decimal | string; referenceCode: string | null }>;
 }) {
   return JSON.stringify({
+    branchId: input.branchId,
     customerId: input.customerId,
     cashSessionId: input.cashSessionId,
+    useCredit: input.useCredit,
+    creditExceptionReason: input.creditExceptionReason,
     allocations: input.allocations
       .map((a) => ({ shipmentId: a.shipmentId, amount: toDecimal(a.amountBaseNio).toFixed(2) }))
       .sort((a, b) => `${a.shipmentId}:${a.amount}`.localeCompare(`${b.shipmentId}:${b.amount}`)),
@@ -190,16 +201,22 @@ export async function createPayment(
     if (existing) {
       assertBranch(actor, existing.branchId);
       const same = canonicalPayload({
+        branchId: existing.branchId,
         customerId: existing.customerId,
         cashSessionId: existing.cashSessionId,
+        useCredit: existing.useCredit,
+        creditExceptionReason: existing.creditExceptionReason,
         allocations: existing.allocations.map((allocation) => ({
           shipmentId: allocation.shipmentId,
           amountBaseNio: allocation.allocatedBaseNio,
         })),
         tenders: existing.tenders,
       }) === canonicalPayload({
+        branchId: input.branchId ?? existing.branchId,
         customerId: input.customerId,
         cashSessionId: input.cashSessionId ?? null,
+        useCredit: Boolean(input.useCredit),
+        creditExceptionReason: normalizeReason(input.creditExceptionReason),
         allocations: normalizedAllocations,
         tenders: normalizedTenders,
       });
@@ -212,12 +229,14 @@ export async function createPayment(
 
     const customer = await tx.customer.findUnique({ where: { id: input.customerId } });
     if (!customer) throw new HttpError(404, 'CUSTOMER_NOT_FOUND');
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`customer-credit:${customer.id}`}))::text AS lock`;
 
     let session: Awaited<ReturnType<typeof tx.cashRegisterSession.findUnique>> = null;
     const usesCash = normalizedTenders.some(
       (tender) => tender.method === 'CASH_NIO' || tender.method === 'CASH_USD' || tender.method === 'CHANGE_RETURN',
     );
     if (input.cashSessionId) {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`cash-session:${input.cashSessionId}`}))::text AS lock`;
       session = await tx.cashRegisterSession.findUnique({ where: { id: input.cashSessionId } });
       if (!session) throw new HttpError(404, 'CASH_SESSION_NOT_FOUND');
       if (session.status !== 'OPEN') throw new HttpError(409, 'CASH_SESSION_CLOSED');
@@ -268,8 +287,7 @@ export async function createPayment(
         throw new HttpError(422, 'INVALID_TENDER');
       }
     }
-    const hasNonChange = normalizedTenders.some((tender) => tender.method !== 'CHANGE_RETURN');
-    if (!hasNonChange) throw new HttpError(422, 'INVALID_TENDER');
+    if (normalizedTenders.length === 0 && !input.useCredit) throw new HttpError(422, 'INVALID_TENDER');
 
     const rate = await resolveRate(tx);
     const preparedTenders = normalizedTenders.map((tender) => {
@@ -310,11 +328,62 @@ export async function createPayment(
     let fxGain = toDecimal(0);
     let fxLoss = toDecimal(0);
     let creditExceptionApproved = false;
-    const difference = totalApplied.minus(netTenderedNio);
+
+    const netOrigByCurrency = (currency: Currency) =>
+      preparedTenders
+        .filter((tender) => tender.currency === currency && tender.method !== 'CHANGE_RETURN')
+        .reduce((sum, tender) => sum.plus(tender.amountOrig), toDecimal(0))
+        .minus(
+          preparedTenders
+            .filter((tender) => tender.currency === currency && tender.method === 'CHANGE_RETURN')
+            .reduce((sum, tender) => sum.plus(tender.amountOrig), toDecimal(0)),
+        );
+    const netNioCash = preparedTenders
+      .filter((tender) => tender.currency === 'NIO' && tender.method !== 'CHANGE_RETURN')
+      .reduce((sum, tender) => sum.plus(tender.amountBaseNio), toDecimal(0))
+      .minus(
+        preparedTenders
+          .filter((tender) => tender.currency === 'NIO' && tender.method === 'CHANGE_RETURN')
+          .reduce((sum, tender) => sum.plus(tender.amountBaseNio), toDecimal(0)),
+      );
+    const netUsdOrig = netOrigByCurrency('USD');
+
+    let usdPrincipalTotal = toDecimal(0);
+    let usdHistoricalTotal = toDecimal(0);
+    for (const allocation of normalizedAllocations) {
+      const shipment = shipmentMap.get(allocation.shipmentId)!;
+      if (shipment.currency === 'USD') {
+        usdHistoricalTotal = usdHistoricalTotal.plus(allocation.amountBaseNio);
+        usdPrincipalTotal = usdPrincipalTotal.plus(allocation.amountBaseNio.div(toDecimal(shipment.exchangeRateUsed)));
+      }
+    }
+    const usdAppliedToPrincipal = minDecimal(netUsdOrig, usdPrincipalTotal);
+    const weightedHistoricalRate = usdPrincipalTotal.gt(0)
+      ? usdHistoricalTotal.div(usdPrincipalTotal)
+      : toDecimal(0);
+    const usdHistoricalSettled = roundHalfUp(usdAppliedToPrincipal.mul(weightedHistoricalRate));
+    const usdCashPrincipal = roundHalfUp(usdAppliedToPrincipal.mul(rate));
+    const usdExcessBase = roundHalfUp(netUsdOrig.minus(usdAppliedToPrincipal).mul(rate));
+    const fxResult = usdCashPrincipal.minus(usdHistoricalSettled);
+    if (fxResult.gt(0)) fxGain = fxResult;
+    else if (fxResult.lt(0)) fxLoss = fxResult.abs();
+
+    const expectedCashApplied = roundHalfUp(usdHistoricalSettled.plus(usdExcessBase).plus(netNioCash));
+    const difference = totalApplied.minus(expectedCashApplied);
 
     if (difference.gt(0)) {
       if (input.useCredit) {
         if (!customer.creditEnabled) throw new HttpError(422, 'CREDIT_NOT_ENABLED');
+        const existingOpenDebt = await tx.customerLedgerEntry.findFirst({
+          where: {
+            customerId: customer.id,
+            shipmentId: { in: shipmentIds },
+            status: { in: ['OPEN', 'PARTIAL', 'OVERDUE'] },
+            balanceNio: { gt: 0 },
+          },
+          select: { id: true },
+        });
+        if (existingOpenDebt) throw new HttpError(422, 'CREDIT_ON_EXISTING_BALANCE');
         const reason = input.creditExceptionReason?.trim() ?? '';
         if (reason && actor.role !== 'ADMIN') throw new HttpError(422, 'CREDIT_EXCEPTION_FORBIDDEN');
         const overdue = await tx.customerLedgerEntry.findFirst({
@@ -345,18 +414,16 @@ export async function createPayment(
         );
         if (difference.gt(available)) throw new HttpError(422, 'CREDIT_LIMIT_EXCEEDED');
         creditPortion = difference;
-      } else if (hasUsdTender) {
-        fxLoss = difference;
+      } else if (hasUsdTender && usdPrincipalTotal.gt(0)) {
+        throw new HttpError(422, 'UNDERPAYMENT_FX');
       } else {
         throw new HttpError(422, 'INSUFFICIENT_TENDER');
       }
     } else if (difference.lt(0)) {
-      const excess = difference.abs();
-      if (!hasUsdTender) throw new HttpError(422, 'OVERPAYMENT');
-      fxGain = excess;
+      throw new HttpError(422, 'OVERPAYMENT');
     }
 
-    const paidAppliedTotal = creditPortion.gt(0) ? netTenderedNio : totalApplied;
+    const paidAppliedTotal = totalApplied.minus(creditPortion);
 
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('payment-receipt'))::text AS lock`;
     const periodPrefix = todayString.slice(0, 7).replace('-', '');
@@ -376,6 +443,8 @@ export async function createPayment(
         customerId: customer.id,
         exchangeRate: rate.toFixed(4),
         totalAppliedNio: totalApplied.toFixed(2),
+        useCredit: Boolean(input.useCredit),
+        creditExceptionReason: normalizeReason(input.creditExceptionReason),
         receivedById: actor.userId,
         tenders: {
           create: preparedTenders.map((tender) => ({
@@ -408,15 +477,16 @@ export async function createPayment(
       paidBudget = paidBudget.minus(paidPart);
       const creditPart = roundHalfUp(allocation.amountBaseNio.minus(paidPart));
 
-      if (paidPart.gt(0)) {
+      if (paidPart.gt(0) && creditPart.gt(0)) {
         await tx.shipment.update({
           where: { id: shipment.id },
           data: { paidBaseNio: { increment: paidPart.toFixed(2) }, version: { increment: 1 } },
         });
+      } else if (paidPart.gt(0)) {
         let remaining = paidPart;
         const openEntries = await tx.customerLedgerEntry.findMany({
           where: {
-            shipmentId: shipment.id,
+            customerId: customer.id,
             status: { in: ['OPEN', 'PARTIAL', 'OVERDUE'] },
             balanceNio: { gt: 0 },
           },
@@ -430,7 +500,7 @@ export async function createPayment(
           const nextBalance = roundHalfUp(toDecimal(entry.balanceNio).minus(applied));
           const nextStatus = nextBalance.isZero()
             ? 'PAID'
-            : entry.status === 'OVERDUE'
+            : nextBalance.gt(0) && entry.dueDate && formatDateOnly(entry.dueDate) < todayString
               ? 'OVERDUE'
               : 'PARTIAL';
           await tx.customerLedgerEntry.update({
@@ -441,12 +511,32 @@ export async function createPayment(
               status: nextStatus,
             },
           });
+          if (entry.shipmentId) {
+            await tx.shipment.update({
+              where: { id: entry.shipmentId },
+              data: { paidBaseNio: { increment: applied.toFixed(2) }, version: { increment: 1 } },
+            });
+          } else {
+            await tx.shipment.update({
+              where: { id: shipment.id },
+              data: { paidBaseNio: { increment: applied.toFixed(2) }, version: { increment: 1 } },
+            });
+          }
           remaining = remaining.minus(applied);
+        }
+        if (remaining.gt(0)) {
+          await tx.shipment.update({
+            where: { id: shipment.id },
+            data: { paidBaseNio: { increment: remaining.toFixed(2) }, version: { increment: 1 } },
+          });
         }
       }
 
       if (creditPart.gt(0)) {
-        if (!earliestDueDate) earliestDueDate = creditDueDate;
+        const dueDate = shipment.deliveredAt
+          ? addCalendarDays(dateOnlyToUtcDate(formatDateOnly(shipment.deliveredAt)), 30)
+          : creditDueDate;
+        if (!earliestDueDate || dueDate < earliestDueDate) earliestDueDate = dueDate;
         await tx.customerLedgerEntry.create({
           data: {
             customerId: customer.id,
@@ -455,7 +545,7 @@ export async function createPayment(
             paymentId: payment.id,
             entryType: 'CREDIT_SALE',
             description: `Saldo a credito ${payment.receiptNumber} guia ${shipment.trackingCode}`,
-            dueDate: creditDueDate,
+            dueDate,
             amountBaseNio: creditPart.toFixed(2),
             paidBaseNio: '0.00',
             balanceNio: creditPart.toFixed(2),
@@ -511,29 +601,34 @@ export async function createPayment(
         memo: `Ganancia diferencial cambiario ${payment.receiptNumber}`,
       });
     }
-    const cxcCredit = creditPortion.gt(0) ? netTenderedNio : totalApplied;
-    lines.push({
-      accountCode: '1103.01',
-      debitBase: '0.00',
-      creditBase: cxcCredit.toFixed(2),
-      currency: 'NIO',
-      amountOriginal: cxcCredit.toFixed(2),
-      exchangeRate: '1.0000',
-      memo: `Cobro ${payment.receiptNumber} cliente ${customer.code}`,
-    });
+    const cxcCredit = paidAppliedTotal;
+    if (cxcCredit.gt(0)) {
+      lines.push({
+        accountCode: '1103.01',
+        debitBase: '0.00',
+        creditBase: cxcCredit.toFixed(2),
+        currency: 'NIO',
+        amountOriginal: cxcCredit.toFixed(2),
+        exchangeRate: '1.0000',
+        memo: `Cobro ${payment.receiptNumber} cliente ${customer.code}`,
+      });
+    }
 
-    const entry = await postJournalEntryInTransaction(tx, {
-      entryDate: todayString,
-      branchId,
-      sourceModule: 'PAYMENT',
-      sourceId: payment.id,
-      description: `Cobro ${payment.receiptNumber} cliente ${customer.code}`,
-      createdById: actor.userId,
-      lines: lines as never,
-    });
+    const entry =
+      lines.length >= 2
+        ? await postJournalEntryInTransaction(tx, {
+            entryDate: todayString,
+            branchId,
+            sourceModule: 'PAYMENT',
+            sourceId: payment.id,
+            description: `Cobro ${payment.receiptNumber} cliente ${customer.code}`,
+            createdById: actor.userId,
+            lines: lines as never,
+          })
+        : null;
     const updatedPayment = await tx.payment.update({
       where: { id: payment.id },
-      data: { journalEntryId: entry.id, dueDate: earliestDueDate },
+      data: { journalEntryId: entry?.id ?? null, dueDate: earliestDueDate },
       include: { tenders: true, allocations: true, ledgerEntries: true },
     });
 
@@ -552,7 +647,7 @@ export async function createPayment(
         creditAmountNio: creditPortion.toFixed(2),
         fxGain: fxGain.toFixed(2),
         fxLoss: fxLoss.toFixed(2),
-        journalEntryId: entry.id,
+        journalEntryId: entry?.id ?? null,
       },
       ipAddress,
     });
