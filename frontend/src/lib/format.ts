@@ -74,6 +74,37 @@ export function formatDateTime(value: string | null | undefined): string {
   }).format(date);
 }
 
+export const TENDER_METHOD_LABELS: Record<string, string> = {
+  CASH_NIO: 'Efectivo NIO',
+  CASH_USD: 'Efectivo USD',
+  TRANSFER_NIO: 'Transferencia NIO',
+  TRANSFER_USD: 'Transferencia USD',
+  CARD_POS: 'Tarjeta / POS',
+  CHANGE_RETURN: 'Vuelto',
+};
+
+export const LEDGER_STATUS_LABELS: Record<string, string> = {
+  OPEN: 'Abierta',
+  PARTIAL: 'Parcial',
+  OVERDUE: 'Vencida',
+  PAID: 'Pagada',
+};
+
+export function tenderMethodLabel(method: string): string {
+  return TENDER_METHOD_LABELS[method] ?? method;
+}
+
+export function ledgerStatusLabel(status: string): string {
+  return LEDGER_STATUS_LABELS[status] ?? status;
+}
+
+export function ledgerStatusTone(status: string, isOverdue = false): Tone {
+  if (isOverdue || status === 'OVERDUE') return 'danger';
+  if (status === 'PAID') return 'success';
+  if (status === 'PARTIAL') return 'warning';
+  return 'info';
+}
+
 export function shipmentStatusLabel(status: string): string {
   return SHIPMENT_STATUS_LABELS[status] ?? status;
 }

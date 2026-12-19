@@ -249,6 +249,147 @@ export interface ImportResult {
   rows: ImportRowResult[];
 }
 
+export type TenderMethod =
+  | 'CASH_NIO'
+  | 'CASH_USD'
+  | 'TRANSFER_NIO'
+  | 'TRANSFER_USD'
+  | 'CARD_POS'
+  | 'CHANGE_RETURN';
+
+export interface CashSession {
+  id: string;
+  branchId: string;
+  cashierUserId: string;
+  status: string;
+  openingCashNio: string;
+  openingCashUsd: string;
+  openedAt: string;
+  closedAt: string | null;
+}
+
+export interface ClosedCashSession extends CashSession {
+  expectedCashNio: string;
+  expectedCashUsd: string;
+  countedCashNio: string | null;
+  countedCashUsd: string | null;
+  varianceNio: string | null;
+  varianceUsd: string | null;
+}
+
+export interface PaymentTender {
+  id: string;
+  method: TenderMethod;
+  currency: 'NIO' | 'USD';
+  amountOrig: string;
+  exchangeRate: string;
+  amountBaseNio: string;
+  referenceCode: string | null;
+}
+
+export interface PaymentAllocation {
+  id: string;
+  shipmentId: string;
+  allocatedBaseNio: string;
+}
+
+export interface PaymentLedgerEntry {
+  id: string;
+  shipmentId: string | null;
+  entryType: string;
+  dueDate: string | null;
+  amountBaseNio: string;
+  paidBaseNio: string;
+  balanceNio: string;
+  status: string;
+}
+
+export interface PaymentCustomerSummary {
+  id: string;
+  code: string;
+  fullName: string;
+}
+
+export interface Payment {
+  id: string;
+  receiptNumber: string;
+  branchId: string;
+  cashSessionId: string | null;
+  customerId: string;
+  exchangeRate: string;
+  totalAppliedNio: string;
+  totalTenderedNio: string;
+  creditAmountNio: string;
+  dueDate: string | null;
+  journalEntryId: string | null;
+  createdAt: string;
+  tenders: PaymentTender[];
+  allocations: PaymentAllocation[];
+  ledgerEntries: PaymentLedgerEntry[];
+  customer?: PaymentCustomerSummary;
+}
+
+export interface PaymentListItem extends Payment {
+  customer: PaymentCustomerSummary;
+}
+
+export interface CreatePaymentInput {
+  idempotencyKey: string;
+  branchId?: string | null;
+  cashSessionId?: string | null;
+  customerId: string;
+  allocations: Array<{ shipmentId: string; amountBaseNio: string }>;
+  tenders: Array<{
+    method: TenderMethod;
+    currency: 'NIO' | 'USD';
+    amountOrig: string;
+    referenceCode?: string | null;
+  }>;
+  useCredit?: boolean;
+  creditExceptionReason?: string | null;
+}
+
+export interface PaymentListQuery {
+  branchId?: string;
+  customerId?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface CustomerLedgerEntry {
+  id: string;
+  branchId: string;
+  shipmentId: string | null;
+  shipmentTrackingCode: string | null;
+  paymentId: string | null;
+  receiptNumber: string | null;
+  entryType: string;
+  description: string | null;
+  dueDate: string | null;
+  amountBaseNio: string;
+  paidBaseNio: string;
+  balanceNio: string;
+  status: string;
+  isOverdue: boolean;
+  createdAt: string;
+}
+
+export interface CustomerLedger {
+  customer: {
+    id: string;
+    code: string;
+    fullName: string;
+    creditEnabled: boolean;
+    creditLimitNio: string;
+  };
+  summary: {
+    totalBalanceNio: string;
+    overdueBalanceNio: string;
+    openEntries: number;
+  };
+  entries: CustomerLedgerEntry[];
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -341,6 +482,47 @@ export const api = {
     input: { csv: string; branchId?: string; dryRun?: boolean },
   ): Promise<ImportResult> {
     return post('/api/v1/shipments/import-cargotrack', token, input);
+  },
+  getCurrentCashSession(token: string, branchId: string): Promise<{ session: CashSession | null }> {
+    return request(
+      `/api/v1/cash-sessions/current?branchId=${encodeURIComponent(branchId)}`,
+      { method: 'GET' },
+      token,
+    );
+  },
+  openCashSession(
+    token: string,
+    input: { branchId: string; openingCashNio: string; openingCashUsd: string },
+  ): Promise<{ session: CashSession }> {
+    return post('/api/v1/cash-sessions/open', token, input);
+  },
+  closeCashSession(
+    token: string,
+    id: string,
+    input: { countedCashNio: string; countedCashUsd: string },
+  ): Promise<{ session: ClosedCashSession }> {
+    return post(`/api/v1/cash-sessions/${encodeURIComponent(id)}/close`, token, input);
+  },
+  createPayment(token: string, input: CreatePaymentInput): Promise<{ payment: Payment; replayed: boolean }> {
+    return post('/api/v1/payments', token, input);
+  },
+  getPayment(token: string, id: string): Promise<{ payment: Payment }> {
+    return request(`/api/v1/payments/${encodeURIComponent(id)}`, { method: 'GET' }, token);
+  },
+  listPayments(
+    token: string,
+    query: PaymentListQuery = {},
+  ): Promise<{ payments: PaymentListItem[]; pagination: Pagination }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== '') params.set(key, String(value));
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/payments${suffix}`, { method: 'GET' }, token);
+  },
+  getCustomerLedger(token: string, customerId: string, branchId?: string): Promise<CustomerLedger> {
+    const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+    return request(`/api/v1/customers/${encodeURIComponent(customerId)}/ledger${query}`, { method: 'GET' }, token);
   },
 };
 

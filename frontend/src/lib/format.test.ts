@@ -6,8 +6,11 @@ import {
   formatDate,
   formatMoney,
   formatTaxPercent,
+  ledgerStatusLabel,
+  ledgerStatusTone,
   shipmentStatusLabel,
   statusTone,
+  tenderMethodLabel,
 } from './format';
 
 describe('presentation helpers', () => {
@@ -45,5 +48,18 @@ describe('presentation helpers', () => {
     expect(canManageCustomers('CONTADOR')).toBe(false);
     expect(canCancelShipments('CAJERO')).toBe(true);
     expect(canCancelShipments('OPERADOR_BODEGA')).toBe(false);
+  });
+
+  it('translates tender methods and ledger statuses', () => {
+    expect(tenderMethodLabel('CASH_USD')).toBe('Efectivo USD');
+    expect(tenderMethodLabel('CHANGE_RETURN')).toBe('Vuelto');
+    expect(tenderMethodLabel('CARD_POS')).toBe('Tarjeta / POS');
+    expect(tenderMethodLabel('UNKNOWN')).toBe('UNKNOWN');
+    expect(ledgerStatusLabel('OPEN')).toBe('Abierta');
+    expect(ledgerStatusLabel('PARTIAL')).toBe('Parcial');
+    expect(ledgerStatusLabel('OVERDUE')).toBe('Vencida');
+    expect(ledgerStatusLabel('PAID')).toBe('Pagada');
+    expect(ledgerStatusTone('OVERDUE')).toBe('danger');
+    expect(ledgerStatusTone('PAID')).toBe('success');
   });
 });

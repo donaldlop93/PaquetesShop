@@ -78,4 +78,53 @@ describe('api client', () => {
       new ApiError(422, 'INVALID_PHONE'),
     );
   });
+
+  it('reads the current cash session and posts payments with idempotency', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ session: null }))
+      .mockResolvedValueOnce(jsonResponse({ payment: { id: 'p1', receiptNumber: 'REC-202612-000001' }, replayed: false }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const current = await api.getCurrentCashSession('token-123', 'b 1');
+    expect(current.session).toBeNull();
+    const [currentUrl, currentInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(currentUrl).toBe('/api/v1/cash-sessions/current?branchId=b%201');
+    expect(currentInit.method).toBe('GET');
+
+    const payment = await api.createPayment('token-123', {
+      idempotencyKey: '22222222-2222-4222-8222-222222222222',
+      branchId: 'b1',
+      cashSessionId: 'cs1',
+      customerId: 'c1',
+      allocations: [{ shipmentId: 's1', amountBaseNio: '100.00' }],
+      tenders: [{ method: 'CASH_NIO', currency: 'NIO', amountOrig: '100.00' }],
+    });
+    expect(payment.payment.receiptNumber).toBe('REC-202612-000001');
+    const [paymentUrl, paymentInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(paymentUrl).toBe('/api/v1/payments');
+    expect(paymentInit.method).toBe('POST');
+    expect(JSON.parse(String(paymentInit.body))).toMatchObject({
+      idempotencyKey: '22222222-2222-4222-8222-222222222222',
+      cashSessionId: 'cs1',
+      allocations: [{ shipmentId: 's1', amountBaseNio: '100.00' }],
+    });
+  });
+
+  it('builds payment history and customer ledger queries', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ payments: [], pagination: { page: 2, limit: 20, total: 0, pages: 0 } }))
+      .mockResolvedValueOnce(jsonResponse({ customer: {}, summary: {}, entries: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await api.listPayments('token-123', { branchId: 'b1', customerId: 'c1', page: 2, limit: 20 });
+    await api.getCustomerLedger('token-123', 'c 1', 'b 1');
+
+    const [listUrl] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(listUrl).toBe('/api/v1/payments?branchId=b1&customerId=c1&page=2&limit=20');
+    const [ledgerUrl, ledgerInit] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(ledgerUrl).toBe('/api/v1/customers/c%201/ledger?branchId=b%201');
+    expect(ledgerInit.method).toBe('GET');
+  });
 });
