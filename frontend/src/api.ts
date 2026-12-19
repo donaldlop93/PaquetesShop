@@ -1244,7 +1244,7 @@ export const api = {
     return request(`/api/v1/reports/ap-aging${reportQueryString(query)}`, { method: 'GET' }, token);
   },
   getCashierDashboard(token: string, query: ReportQuery): Promise<{ report: CashierDashboardReport }> {
-    return request(`/api/v1/reports/dashboard/cashier${reportQueryString(query)}`, { method: 'GET' }, token);
+    return request(`/api/v1/dashboard/cashier${reportQueryString(query)}`, { method: 'GET' }, token);
   },
   getExecutiveDashboard(token: string, query: ReportQuery): Promise<{ report: ExecutiveDashboardReport }> {
     return request(`/api/v1/reports/dashboard/executive${reportQueryString(query)}`, { method: 'GET' }, token);

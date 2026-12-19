@@ -7,7 +7,6 @@ import {
   getApAging,
   getArAging,
   getBalanceSheet,
-  getCashierDashboard,
   getExecutiveDashboard,
   getIncomeStatement,
   getTrialBalance,
@@ -80,18 +79,6 @@ export function createReportsRouter(deps: AppLocals): Router {
       const parsed = reportQuerySchema.safeParse(req.query);
       if (!parsed.success) throw new HttpError(400, 'VALIDATION_ERROR');
       const report = await getApAging(deps.prisma, req.auth, parsed.data);
-      res.status(200).json({ report });
-    }),
-  );
-
-  router.get(
-    '/dashboard/cashier',
-    requireRole('ADMIN', 'CAJERO'),
-    asyncHandler(async (req, res) => {
-      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
-      const parsed = reportQuerySchema.safeParse(req.query);
-      if (!parsed.success) throw new HttpError(400, 'VALIDATION_ERROR');
-      const report = await getCashierDashboard(deps.prisma, req.auth, parsed.data);
       res.status(200).json({ report });
     }),
   );

@@ -273,14 +273,14 @@ export function DashboardView({
               </button>
             )}
           </div>
-          <div className="next-modules">
-            <p className="eyebrow">Próximos módulos</p>
-            <div className="chip-row">
-              <span className="chip">Entregas</span>
-              <span className="chip">Reportes</span>
-              <span className="chip">Configuración</span>
+          {canViewAccounting && (
+            <div className="next-modules">
+              <p className="eyebrow">Gerencia</p>
+              <div className="chip-row">
+                <span className="chip">Reportes</span>
+              </div>
             </div>
-          </div>
+          )}
         </section>
       </div>
     </div>

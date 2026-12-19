@@ -277,7 +277,7 @@ describe('management reports routes', () => {
       { accountCode: '4101.02', creditBase: '100.00' },
     ]);
     const cashierDashboard = await request(app)
-      .get(`/api/v1/reports/dashboard/cashier?branchId=${branch.id}`)
+      .get(`/api/v1/dashboard/cashier?branchId=${branch.id}`)
       .set('Authorization', cashierAuth);
     expect(cashierDashboard.status).toBe(200);
     expect(cashierDashboard.body.report).toMatchObject({

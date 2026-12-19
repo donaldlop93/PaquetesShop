@@ -12,6 +12,7 @@ import { createCashOverageRouter } from './routes/cashOverage.routes.js';
 import { createCashSessionRouter } from './routes/cashSession.routes.js';
 import { createCargoTrackSyncRouter } from './routes/cargotrackSync.routes.js';
 import { createCustomerRouter } from './routes/customer.routes.js';
+import { createDashboardRouter } from './routes/dashboard.routes.js';
 import { createCargotrackImportRouter } from './routes/cargotrackImport.routes.js';
 import { createDeliveryRunRouter } from './routes/deliveryRun.routes.js';
 import { createDeliveryStopRouter } from './routes/deliveryStop.routes.js';
@@ -91,6 +92,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     app.use('/api/v1/hr', createHrRouter(locals));
     app.use('/api/v1/payments', createPaymentRouter(locals));
     app.use('/api/v1/reports', createReportsRouter(locals));
+    app.use('/api/v1/dashboard', createDashboardRouter(locals));
     app.use('/api/v1/delivery-zones', createDeliveryZoneRouter(locals));
     app.use('/api/v1/delivery-runs', createDeliveryRunRouter(locals));
     app.use('/api/v1/delivery-stops', createDeliveryStopRouter(locals));

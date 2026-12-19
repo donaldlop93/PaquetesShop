@@ -5,7 +5,6 @@ import {
   type ApAgingReport,
   type ArAgingReport,
   type BalanceSheetReport,
-  type CashierDashboardReport,
   type ExecutiveDashboardReport,
   type IncomeStatementReport,
   type TrialBalanceReport,
@@ -13,7 +12,7 @@ import {
 import { Icon } from '../components/Icon';
 import { describeError, formatDate, formatMoney, nicaraguaTodayDateOnly } from '../lib/format';
 
-type Tab = 'summary' | 'income' | 'balance' | 'trial' | 'aging' | 'cashier';
+type Tab = 'summary' | 'income' | 'balance' | 'trial' | 'aging';
 
 const ERROR_MESSAGES: Record<string, string> = {
   UNAUTHENTICATED: 'Tu sesión expiró. Inicia sesión nuevamente.',
@@ -25,19 +24,16 @@ const ERROR_MESSAGES: Record<string, string> = {
 
 export function ReportsView({
   token,
-  role,
   branchId,
   branchName,
   onUnauthorized,
 }: {
   token: string;
-  role: string;
   branchId: string;
   branchName: string;
   onUnauthorized: () => void;
 }) {
-  const isCashierOnly = role === 'CAJERO';
-  const [tab, setTab] = useState<Tab>(isCashierOnly ? 'cashier' : 'summary');
+  const [tab, setTab] = useState<Tab>('summary');
   const [today] = useState(() => nicaraguaTodayDateOnly());
   const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
   const [to, setTo] = useState(today);
@@ -57,7 +53,7 @@ export function ReportsView({
       else if (tab === 'aging') {
         const [ar, ap] = await Promise.all([api.getArAging(token, query), api.getApAging(token, query)]);
         setData({ ar: ar.report, ap: ap.report });
-      } else setData(await api.getCashierDashboard(token, { branchId }));
+      }
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         onUnauthorized();
@@ -78,8 +74,6 @@ export function ReportsView({
   const balance = data as { report: BalanceSheetReport } | null;
   const trial = data as { report: TrialBalanceReport } | null;
   const aging = data as { ar: ArAgingReport; ap: ApAgingReport } | null;
-  const cashier = data as { report: CashierDashboardReport } | null;
-
   return (
     <div className="view-stack">
       <header className="view-header">
@@ -108,16 +102,11 @@ export function ReportsView({
       </div>
 
       <div className="tab-bar" role="tablist" aria-label="Reportes">
-        {!isCashierOnly && (
-          <>
-            <button type="button" role="tab" aria-selected={tab === 'summary'} className={`tab-button ${tab === 'summary' ? 'active' : ''}`} onClick={() => setTab('summary')}>Resumen ejecutivo</button>
-            <button type="button" role="tab" aria-selected={tab === 'income'} className={`tab-button ${tab === 'income' ? 'active' : ''}`} onClick={() => setTab('income')}>Estado de resultados</button>
-            <button type="button" role="tab" aria-selected={tab === 'balance'} className={`tab-button ${tab === 'balance' ? 'active' : ''}`} onClick={() => setTab('balance')}>Balance general</button>
-            <button type="button" role="tab" aria-selected={tab === 'trial'} className={`tab-button ${tab === 'trial' ? 'active' : ''}`} onClick={() => setTab('trial')}>Balanza</button>
-            <button type="button" role="tab" aria-selected={tab === 'aging'} className={`tab-button ${tab === 'aging' ? 'active' : ''}`} onClick={() => setTab('aging')}>CxC / CxP</button>
-          </>
-        )}
-        <button type="button" role="tab" aria-selected={tab === 'cashier'} className={`tab-button ${tab === 'cashier' ? 'active' : ''}`} onClick={() => setTab('cashier')}>Panel cajero</button>
+        <button type="button" role="tab" aria-selected={tab === 'summary'} className={`tab-button ${tab === 'summary' ? 'active' : ''}`} onClick={() => setTab('summary')}>Resumen ejecutivo</button>
+        <button type="button" role="tab" aria-selected={tab === 'income'} className={`tab-button ${tab === 'income' ? 'active' : ''}`} onClick={() => setTab('income')}>Estado de resultados</button>
+        <button type="button" role="tab" aria-selected={tab === 'balance'} className={`tab-button ${tab === 'balance' ? 'active' : ''}`} onClick={() => setTab('balance')}>Balance general</button>
+        <button type="button" role="tab" aria-selected={tab === 'trial'} className={`tab-button ${tab === 'trial' ? 'active' : ''}`} onClick={() => setTab('trial')}>Balanza</button>
+        <button type="button" role="tab" aria-selected={tab === 'aging'} className={`tab-button ${tab === 'aging' ? 'active' : ''}`} onClick={() => setTab('aging')}>CxC / CxP</button>
       </div>
 
       {error && <p className="alert alert-error" role="alert"><Icon name="alert" size={16} />{error}</p>}
@@ -213,19 +202,6 @@ export function ReportsView({
         <section className="view-stack">
           <AgingTable title="Cuentas por cobrar (CxC)" report={aging.ar} kind="ar" />
           <AgingTable title="Cuentas por pagar (CxP)" report={aging.ap} kind="ap" />
-        </section>
-      )}
-
-      {!loading && tab === 'cashier' && cashier && (
-        <section className="view-stack">
-          <div className="summary-grid">
-            <Metric label="Bodega Jinotega" value={`${cashier.report.jinotega.total} guías`} hint={`AIR ${cashier.report.jinotega.air} · MAR ${cashier.report.jinotega.mar} · NAC ${cashier.report.jinotega.national} · >7 días ${cashier.report.jinotega.over7Days}`} />
-            <Metric label="En tránsito / destino" value={`${cashier.report.enTransito} guías`} />
-            <Metric label="En ruta" value={`${cashier.report.enRuta.count} guías`} hint={`Por recaudar ${formatMoney(cashier.report.enRuta.pendingCollectionNio, 'NIO')}`} />
-            <Metric label="Entregadas hoy" value={`${cashier.report.deliveredToday}`} />
-            <Metric label="Mandados activos" value={`${cashier.report.activeErrands}`} />
-            <Metric label="Gaveta efectivo" value={cashier.report.openCashSession.open ? formatMoney(cashier.report.openCashSession.expectedCashNio, 'NIO') : 'Sin sesión abierta'} hint={cashier.report.openCashSession.open ? `Dólares ${formatMoney(cashier.report.openCashSession.expectedCashUsd, 'USD')}` : undefined} />
-          </div>
         </section>
       )}
     </div>
