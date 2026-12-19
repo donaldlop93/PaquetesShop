@@ -1021,6 +1021,18 @@ model EmployeeProfile {
   branch             Branch             @relation(fields: [branchId], references: [id])
   nationalId         String             @unique
   inssNumber         String?            @unique
+  birthDate          DateTime?          @db.Date
+  gender             String?
+  maritalStatus      String?
+  nationality        String?
+  address            String?
+  mobilePhone        String?
+  homePhone          String?
+  jobTitle           String?
+  emergencyContactName         String?
+  emergencyContactRelationship String?
+  emergencyContactPhone        String?
+  dependentsCount    Int?
   hireDate           DateTime           @db.Date
   terminationDate    DateTime?          @db.Date
   baseSalaryNio      Decimal            @db.Decimal(14, 2)

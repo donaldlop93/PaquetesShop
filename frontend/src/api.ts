@@ -149,6 +149,18 @@ export interface Employee {
   branch: { id: string; code: string; name: string };
   nationalId: string;
   inssNumber: string | null;
+  birthDate: string | null;
+  gender: string | null;
+  maritalStatus: string | null;
+  nationality: string | null;
+  address: string | null;
+  mobilePhone: string | null;
+  homePhone: string | null;
+  jobTitle: string | null;
+  emergencyContactName: string | null;
+  emergencyContactRelationship: string | null;
+  emergencyContactPhone: string | null;
+  dependentsCount: number | null;
   hireDate: string;
   terminationDate: string | null;
   baseSalaryNio: string;
@@ -158,7 +170,22 @@ export interface Employee {
   outsideGeofenceOk: boolean;
 }
 
-export interface CreateEmployeeInput {
+export interface EmployeePersonalDetailsInput {
+  birthDate?: string | null;
+  gender?: string | null;
+  maritalStatus?: string | null;
+  nationality?: string | null;
+  address?: string | null;
+  mobilePhone?: string | null;
+  homePhone?: string | null;
+  jobTitle?: string | null;
+  emergencyContactName?: string | null;
+  emergencyContactRelationship?: string | null;
+  emergencyContactPhone?: string | null;
+  dependentsCount?: number | null;
+}
+
+export interface CreateEmployeeInput extends EmployeePersonalDetailsInput {
   userId: string;
   branchId: string;
   nationalId: string;
@@ -170,7 +197,7 @@ export interface CreateEmployeeInput {
   outsideGeofenceOk?: boolean;
 }
 
-export interface UpdateEmployeeInput {
+export interface UpdateEmployeeInput extends EmployeePersonalDetailsInput {
   nationalId?: string;
   inssNumber?: string | null;
   hireDate?: string;

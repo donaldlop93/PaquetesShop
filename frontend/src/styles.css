@@ -2495,6 +2495,15 @@ a {
   margin: 2px 0 0;
 }
 
+.form-section-title {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--navy);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 /* Settings */
 .settings-inline-badge {
   margin-left: 8px;

@@ -83,12 +83,29 @@ const leaveListSchema = z
 
 const leaveApproveSchema = z.object({ decision: z.enum(['APPROVED', 'REJECTED']) }).strict();
 
+const personalText = z.string().trim().max(120).nullish();
+const personalLongText = z.string().trim().max(300).nullish();
+const personalPhone = z.string().trim().max(30).nullish();
+const dependentsField = z.number().int().min(0).max(30).nullish();
+
 const employeeCreateSchema = z
   .object({
     userId: z.string().trim().min(1).max(64),
     branchId: z.string().trim().min(1).max(64),
     nationalId: z.string().trim().min(3).max(40),
     inssNumber: z.string().trim().max(40).nullish(),
+    birthDate: dateField.nullable().optional(),
+    gender: personalText,
+    maritalStatus: personalText,
+    nationality: personalText,
+    address: personalLongText,
+    mobilePhone: personalPhone,
+    homePhone: personalPhone,
+    jobTitle: personalText,
+    emergencyContactName: personalText,
+    emergencyContactRelationship: personalText,
+    emergencyContactPhone: personalPhone,
+    dependentsCount: dependentsField,
     hireDate: dateField,
     baseSalaryNio: moneyPositive,
     isCourier: z.boolean().optional(),
@@ -101,6 +118,18 @@ const employeeUpdateSchema = z
   .object({
     nationalId: z.string().trim().min(3).max(40).optional(),
     inssNumber: z.string().trim().max(40).nullish(),
+    birthDate: dateField.nullable().optional(),
+    gender: personalText,
+    maritalStatus: personalText,
+    nationality: personalText,
+    address: personalLongText,
+    mobilePhone: personalPhone,
+    homePhone: personalPhone,
+    jobTitle: personalText,
+    emergencyContactName: personalText,
+    emergencyContactRelationship: personalText,
+    emergencyContactPhone: personalPhone,
+    dependentsCount: dependentsField,
     hireDate: dateField.optional(),
     baseSalaryNio: moneyPositive.optional(),
     isCourier: z.boolean().optional(),

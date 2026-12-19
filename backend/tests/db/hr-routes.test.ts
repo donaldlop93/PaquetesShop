@@ -289,9 +289,60 @@ describe('HR attendance, leave and benefits routes', () => {
     const updated = await request(app)
       .patch(`/api/v1/hr/employees/${createdEmployee.body.employee.id}`)
       .set('Authorization', adminAuth)
-      .send({ baseSalaryNio: '19500.00', isCourier: true, outsideGeofenceOk: true, vehiclePlate: 'M-12345' });
+      .send({
+        baseSalaryNio: '19500.00',
+        isCourier: true,
+        outsideGeofenceOk: true,
+        vehiclePlate: 'M-12345',
+        birthDate: '1990-05-15',
+        gender: 'M',
+        maritalStatus: 'CASADO',
+        nationality: 'Nicaragüense',
+        address: 'Barrio San Antonio, Jinotega',
+        mobilePhone: '88881234',
+        homePhone: '27821234',
+        jobTitle: 'Mensajero',
+        emergencyContactName: 'Ana Pérez',
+        emergencyContactRelationship: 'Madre',
+        emergencyContactPhone: '87771234',
+        dependentsCount: 2,
+        nationalId: `${nationalId}-U`,
+        hireDate: '2026-01-20',
+      });
     expect(updated.status).toBe(200);
-    expect(updated.body.employee).toMatchObject({ baseSalaryNio: '19500.00', isCourier: true, outsideGeofenceOk: true, vehiclePlate: 'M-12345' });
+    expect(updated.body.employee).toMatchObject({
+      baseSalaryNio: '19500.00',
+      isCourier: true,
+      outsideGeofenceOk: true,
+      vehiclePlate: 'M-12345',
+      birthDate: '1990-05-15',
+      gender: 'M',
+      maritalStatus: 'CASADO',
+      nationality: 'Nicaragüense',
+      address: 'Barrio San Antonio, Jinotega',
+      mobilePhone: '50588881234',
+      homePhone: '50527821234',
+      jobTitle: 'Mensajero',
+      emergencyContactName: 'Ana Pérez',
+      emergencyContactRelationship: 'Madre',
+      emergencyContactPhone: '50587771234',
+      dependentsCount: 2,
+      hireDate: '2026-01-20',
+    });
+
+    const incompleteEmergency = await request(app)
+      .patch(`/api/v1/hr/employees/${createdEmployee.body.employee.id}`)
+      .set('Authorization', adminAuth)
+      .send({ emergencyContactPhone: null });
+    expect(incompleteEmergency.status).toBe(422);
+    expect(incompleteEmergency.body.error).toBe('EMERGENCY_CONTACT_INCOMPLETE');
+
+    const invalidBirth = await request(app)
+      .patch(`/api/v1/hr/employees/${createdEmployee.body.employee.id}`)
+      .set('Authorization', adminAuth)
+      .send({ birthDate: '2027-01-01' });
+    expect(invalidBirth.status).toBe(422);
+    expect(invalidBirth.body.error).toBe('INVALID_BIRTH_DATE');
 
     const list = await request(app).get(`/api/v1/hr/employees?branchId=${branch.id}`).set('Authorization', contadorAuth);
     expect(list.status).toBe(200);

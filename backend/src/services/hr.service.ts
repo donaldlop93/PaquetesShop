@@ -4,6 +4,7 @@ import type { AuthContext } from '../types/express.js';
 import { dateOnlyToUtcDate, formatDateOnly, isDateOnlyString, nicaraguaToday } from '../utils/accounting-date.js';
 import { roundHalfUp, toDecimal } from '../utils/decimal.js';
 import { haversineDistanceMeters } from '../utils/haversine.js';
+import { normalizeNicaraguaPhone } from '../utils/phone.js';
 import {
   calculateAguinaldoAccrued,
   calculateInss,
@@ -33,6 +34,18 @@ export function serializeEmployee(employee: EmployeeWithRelations) {
     branch: employee.branch,
     nationalId: employee.nationalId,
     inssNumber: employee.inssNumber,
+    birthDate: employee.birthDate ? formatDateOnly(employee.birthDate) : null,
+    gender: employee.gender,
+    maritalStatus: employee.maritalStatus,
+    nationality: employee.nationality,
+    address: employee.address,
+    mobilePhone: employee.mobilePhone,
+    homePhone: employee.homePhone,
+    jobTitle: employee.jobTitle,
+    emergencyContactName: employee.emergencyContactName,
+    emergencyContactRelationship: employee.emergencyContactRelationship,
+    emergencyContactPhone: employee.emergencyContactPhone,
+    dependentsCount: employee.dependentsCount,
     hireDate: formatDateOnly(employee.hireDate),
     terminationDate: employee.terminationDate ? formatDateOnly(employee.terminationDate) : null,
     baseSalaryNio: employee.baseSalaryNio.toFixed(2),
@@ -43,7 +56,22 @@ export function serializeEmployee(employee: EmployeeWithRelations) {
   };
 }
 
-export interface CreateEmployeeInput {
+interface EmployeePersonalDetailsInput {
+  birthDate?: string | null;
+  gender?: string | null;
+  maritalStatus?: string | null;
+  nationality?: string | null;
+  address?: string | null;
+  mobilePhone?: string | null;
+  homePhone?: string | null;
+  jobTitle?: string | null;
+  emergencyContactName?: string | null;
+  emergencyContactRelationship?: string | null;
+  emergencyContactPhone?: string | null;
+  dependentsCount?: number | null;
+}
+
+export interface CreateEmployeeInput extends EmployeePersonalDetailsInput {
   userId: string;
   branchId: string;
   nationalId: string;
@@ -55,7 +83,7 @@ export interface CreateEmployeeInput {
   outsideGeofenceOk?: boolean;
 }
 
-export interface UpdateEmployeeInput {
+export interface UpdateEmployeeInput extends EmployeePersonalDetailsInput {
   nationalId?: string;
   inssNumber?: string | null;
   hireDate?: string;
@@ -84,10 +112,50 @@ export async function listEmployees(prisma: PrismaClient, actor: AuthContext, br
   return employees.map(serializeEmployee);
 }
 
+function optionalText(value?: string | null): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
+function optionalPhone(value?: string | null): string | null {
+  const text = optionalText(value);
+  if (!text) return null;
+  return normalizeNicaraguaPhone(text);
+}
+
+function validatePersonalDetails(input: EmployeePersonalDetailsInput, hireDate: string) {
+  if (input.birthDate !== undefined && input.birthDate !== null) {
+    if (!isDateOnlyString(input.birthDate)) throw new HttpError(422, 'INVALID_DATE');
+    if (input.birthDate >= nicaraguaToday()) throw new HttpError(422, 'INVALID_BIRTH_DATE');
+    if (input.birthDate >= hireDate) throw new HttpError(422, 'INVALID_BIRTH_DATE');
+  }
+  const emergencyName = optionalText(input.emergencyContactName);
+  const emergencyPhone = optionalPhone(input.emergencyContactPhone);
+  if ((emergencyName && !emergencyPhone) || (!emergencyName && emergencyPhone)) {
+    throw new HttpError(422, 'EMERGENCY_CONTACT_INCOMPLETE');
+  }
+  return {
+    birthDate: input.birthDate ? dateOnlyToUtcDate(input.birthDate) : null,
+    gender: optionalText(input.gender),
+    maritalStatus: optionalText(input.maritalStatus),
+    nationality: optionalText(input.nationality),
+    address: optionalText(input.address),
+    mobilePhone: optionalPhone(input.mobilePhone),
+    homePhone: optionalPhone(input.homePhone),
+    jobTitle: optionalText(input.jobTitle),
+    emergencyContactName: emergencyName,
+    emergencyContactRelationship: optionalText(input.emergencyContactRelationship),
+    emergencyContactPhone: emergencyPhone,
+    dependentsCount: input.dependentsCount ?? null,
+  };
+}
+
 export async function createEmployee(prisma: PrismaClient, input: CreateEmployeeInput, actor: AuthContext, ipAddress: string | null) {
   if (!isDateOnlyString(input.hireDate)) throw new HttpError(422, 'INVALID_DATE');
   const salary = roundHalfUp(input.baseSalaryNio);
   if (!salary.gt(0)) throw new HttpError(422, 'INVALID_SALARY');
+  const personal = validatePersonalDetails(input, input.hireDate);
   try {
     return await prisma.$transaction(async (tx) => {
       const user = await tx.user.findUnique({ where: { id: input.userId } });
@@ -100,6 +168,7 @@ export async function createEmployee(prisma: PrismaClient, input: CreateEmployee
           branchId: input.branchId,
           nationalId: input.nationalId,
           inssNumber: input.inssNumber?.trim() || null,
+          ...personal,
           hireDate: dateOnlyToUtcDate(input.hireDate),
           baseSalaryNio: salary.toFixed(2),
           isCourier: Boolean(input.isCourier),
@@ -145,6 +214,25 @@ export async function updateEmployee(prisma: PrismaClient, id: string, input: Up
   if (input.baseSalaryNio !== undefined && !roundHalfUp(input.baseSalaryNio).gt(0)) {
     throw new HttpError(422, 'INVALID_SALARY');
   }
+  const effectiveHireDateString = input.hireDate ?? formatDateOnly(existing.hireDate);
+  const validatedDetails = validatePersonalDetails(
+    {
+      birthDate: input.birthDate !== undefined ? input.birthDate : existing.birthDate ? formatDateOnly(existing.birthDate) : null,
+      gender: input.gender !== undefined ? input.gender : existing.gender,
+      maritalStatus: input.maritalStatus !== undefined ? input.maritalStatus : existing.maritalStatus,
+      nationality: input.nationality !== undefined ? input.nationality : existing.nationality,
+      address: input.address !== undefined ? input.address : existing.address,
+      mobilePhone: input.mobilePhone !== undefined ? input.mobilePhone : existing.mobilePhone,
+      homePhone: input.homePhone !== undefined ? input.homePhone : existing.homePhone,
+      jobTitle: input.jobTitle !== undefined ? input.jobTitle : existing.jobTitle,
+      emergencyContactName: input.emergencyContactName !== undefined ? input.emergencyContactName : existing.emergencyContactName,
+      emergencyContactRelationship:
+        input.emergencyContactRelationship !== undefined ? input.emergencyContactRelationship : existing.emergencyContactRelationship,
+      emergencyContactPhone: input.emergencyContactPhone !== undefined ? input.emergencyContactPhone : existing.emergencyContactPhone,
+      dependentsCount: input.dependentsCount !== undefined ? input.dependentsCount : existing.dependentsCount,
+    },
+    effectiveHireDateString,
+  );
   try {
     return await prisma.$transaction(async (tx) => {
       const updated = await tx.employeeProfile.update({
@@ -152,6 +240,20 @@ export async function updateEmployee(prisma: PrismaClient, id: string, input: Up
         data: {
           ...(input.nationalId !== undefined ? { nationalId: input.nationalId } : {}),
           ...(input.inssNumber !== undefined ? { inssNumber: input.inssNumber?.trim() || null } : {}),
+          ...(input.birthDate !== undefined ? { birthDate: validatedDetails.birthDate } : {}),
+          ...(input.gender !== undefined ? { gender: validatedDetails.gender } : {}),
+          ...(input.maritalStatus !== undefined ? { maritalStatus: validatedDetails.maritalStatus } : {}),
+          ...(input.nationality !== undefined ? { nationality: validatedDetails.nationality } : {}),
+          ...(input.address !== undefined ? { address: validatedDetails.address } : {}),
+          ...(input.mobilePhone !== undefined ? { mobilePhone: validatedDetails.mobilePhone } : {}),
+          ...(input.homePhone !== undefined ? { homePhone: validatedDetails.homePhone } : {}),
+          ...(input.jobTitle !== undefined ? { jobTitle: validatedDetails.jobTitle } : {}),
+          ...(input.emergencyContactName !== undefined ? { emergencyContactName: validatedDetails.emergencyContactName } : {}),
+          ...(input.emergencyContactRelationship !== undefined
+            ? { emergencyContactRelationship: validatedDetails.emergencyContactRelationship }
+            : {}),
+          ...(input.emergencyContactPhone !== undefined ? { emergencyContactPhone: validatedDetails.emergencyContactPhone } : {}),
+          ...(input.dependentsCount !== undefined ? { dependentsCount: validatedDetails.dependentsCount } : {}),
           ...(input.hireDate !== undefined ? { hireDate: dateOnlyToUtcDate(input.hireDate) } : {}),
           ...(input.baseSalaryNio !== undefined ? { baseSalaryNio: roundHalfUp(input.baseSalaryNio).toFixed(2) } : {}),
           ...(input.isCourier !== undefined ? { isCourier: input.isCourier } : {}),
@@ -173,6 +275,18 @@ export async function updateEmployee(prisma: PrismaClient, id: string, input: Up
           before: {
             nationalId: existing.nationalId,
             inssNumber: existing.inssNumber,
+            birthDate: existing.birthDate ? formatDateOnly(existing.birthDate) : null,
+            gender: existing.gender,
+            maritalStatus: existing.maritalStatus,
+            nationality: existing.nationality,
+            address: existing.address,
+            mobilePhone: existing.mobilePhone,
+            homePhone: existing.homePhone,
+            jobTitle: existing.jobTitle,
+            emergencyContactName: existing.emergencyContactName,
+            emergencyContactRelationship: existing.emergencyContactRelationship,
+            emergencyContactPhone: existing.emergencyContactPhone,
+            dependentsCount: existing.dependentsCount,
             hireDate: formatDateOnly(existing.hireDate),
             terminationDate: existing.terminationDate ? formatDateOnly(existing.terminationDate) : null,
             baseSalaryNio: existing.baseSalaryNio.toFixed(2),
@@ -183,6 +297,18 @@ export async function updateEmployee(prisma: PrismaClient, id: string, input: Up
           after: {
             nationalId: updated.nationalId,
             inssNumber: updated.inssNumber,
+            birthDate: updated.birthDate ? formatDateOnly(updated.birthDate) : null,
+            gender: updated.gender,
+            maritalStatus: updated.maritalStatus,
+            nationality: updated.nationality,
+            address: updated.address,
+            mobilePhone: updated.mobilePhone,
+            homePhone: updated.homePhone,
+            jobTitle: updated.jobTitle,
+            emergencyContactName: updated.emergencyContactName,
+            emergencyContactRelationship: updated.emergencyContactRelationship,
+            emergencyContactPhone: updated.emergencyContactPhone,
+            dependentsCount: updated.dependentsCount,
             hireDate: formatDateOnly(updated.hireDate),
             terminationDate: updated.terminationDate ? formatDateOnly(updated.terminationDate) : null,
             baseSalaryNio: updated.baseSalaryNio.toFixed(2),

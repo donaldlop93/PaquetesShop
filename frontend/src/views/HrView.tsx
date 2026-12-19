@@ -32,6 +32,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   USER_NOT_FOUND: 'El usuario seleccionado ya no existe.',
   BRANCH_INACTIVE: 'La sucursal no está activa.',
   INVALID_DATE: 'La fecha no es válida.',
+  INVALID_BIRTH_DATE: 'La fecha de nacimiento debe ser anterior a la fecha de ingreso y a hoy.',
+  INVALID_PHONE: 'Ingresa un teléfono válido de Nicaragua (8 dígitos).',
+  EMERGENCY_CONTACT_INCOMPLETE: 'Si registras contacto de emergencia, indica nombre y teléfono.',
   INVALID_DATE_RANGE: 'La fecha final debe ser igual o posterior a la inicial.',
   LEAVE_DATE_OVERLAP: 'Ya existe una solicitud de permiso pendiente o aprobada en esas fechas.',
   INVALID_SALARY: 'El salario debe ser mayor que cero.',
@@ -410,6 +413,7 @@ export function HrView({
                     <th>Empleado</th>
                     <th>Cédula / INSS</th>
                     <th>Ingreso</th>
+                    <th>Contacto</th>
                     <th>Salario base</th>
                     <th>Rol operativo</th>
                     {isAdmin && <th aria-label="Acciones" />}
@@ -427,6 +431,13 @@ export function HrView({
                         <span className="cell-sub">{employee.inssNumber ?? 'Sin INSS'}</span>
                       </td>
                       <td>{formatDate(employee.hireDate)}</td>
+                      <td>
+                        {employee.mobilePhone ?? 'Sin celular'}
+                        {employee.homePhone && <span className="cell-sub">Tel. {employee.homePhone}</span>}
+                        {employee.emergencyContactName && (
+                          <span className="cell-sub">Emergencia: {employee.emergencyContactName} · {employee.emergencyContactPhone}</span>
+                        )}
+                      </td>
                       <td className="tabular">{formatMoney(employee.baseSalaryNio, 'NIO')}</td>
                       <td>
                         {employee.isCourier ? 'Repartidor' : 'Interno'}
@@ -864,6 +875,18 @@ function EmployeeFormModal({
   const [userId, setUserId] = useState('');
   const [nationalId, setNationalId] = useState(employee?.nationalId ?? '');
   const [inssNumber, setInssNumber] = useState(employee?.inssNumber ?? '');
+  const [birthDate, setBirthDate] = useState(employee?.birthDate ?? '');
+  const [gender, setGender] = useState(employee?.gender ?? '');
+  const [maritalStatus, setMaritalStatus] = useState(employee?.maritalStatus ?? '');
+  const [nationality, setNationality] = useState(employee?.nationality ?? '');
+  const [address, setAddress] = useState(employee?.address ?? '');
+  const [mobilePhone, setMobilePhone] = useState(employee?.mobilePhone ?? '');
+  const [homePhone, setHomePhone] = useState(employee?.homePhone ?? '');
+  const [jobTitle, setJobTitle] = useState(employee?.jobTitle ?? '');
+  const [emergencyContactName, setEmergencyContactName] = useState(employee?.emergencyContactName ?? '');
+  const [emergencyContactRelationship, setEmergencyContactRelationship] = useState(employee?.emergencyContactRelationship ?? '');
+  const [emergencyContactPhone, setEmergencyContactPhone] = useState(employee?.emergencyContactPhone ?? '');
+  const [dependentsCount, setDependentsCount] = useState(employee?.dependentsCount != null ? String(employee.dependentsCount) : '');
   const [hireDate, setHireDate] = useState(employee?.hireDate ?? nicaraguaTodayDateOnly());
   const [terminationDate, setTerminationDate] = useState(employee?.terminationDate ?? '');
   const [baseSalaryNio, setBaseSalaryNio] = useState(employee?.baseSalaryNio ?? '');
@@ -902,12 +925,36 @@ function EmployeeFormModal({
       setError('Selecciona el usuario de la ficha.');
       return;
     }
+    if ((emergencyContactName.trim() && !emergencyContactPhone.trim()) || (!emergencyContactName.trim() && emergencyContactPhone.trim())) {
+      setError('Si registras contacto de emergencia, indica nombre y teléfono.');
+      return;
+    }
+    const parsedDependents = dependentsCount.trim() === '' ? null : Number(dependentsCount);
+    if (parsedDependents !== null && (!Number.isInteger(parsedDependents) || parsedDependents < 0 || parsedDependents > 30)) {
+      setError('Los dependientes deben ser un número entero entre 0 y 30.');
+      return;
+    }
+    const personalDetails = {
+      birthDate: birthDate || null,
+      gender: gender.trim() || null,
+      maritalStatus: maritalStatus.trim() || null,
+      nationality: nationality.trim() || null,
+      address: address.trim() || null,
+      mobilePhone: mobilePhone.trim() || null,
+      homePhone: homePhone.trim() || null,
+      jobTitle: jobTitle.trim() || null,
+      emergencyContactName: emergencyContactName.trim() || null,
+      emergencyContactRelationship: emergencyContactRelationship.trim() || null,
+      emergencyContactPhone: emergencyContactPhone.trim() || null,
+      dependentsCount: parsedDependents,
+    };
     setSubmitting(true);
     try {
       if (employee) {
         await api.updateEmployee(token, employee.id, {
           nationalId: nationalId.trim(),
           inssNumber: inssNumber.trim() || null,
+          ...personalDetails,
           hireDate,
           terminationDate: terminationDate || null,
           baseSalaryNio: baseSalaryNio.trim(),
@@ -921,6 +968,7 @@ function EmployeeFormModal({
           branchId,
           nationalId: nationalId.trim(),
           inssNumber: inssNumber.trim() || null,
+          ...personalDetails,
           hireDate,
           baseSalaryNio: baseSalaryNio.trim(),
           isCourier,
@@ -994,6 +1042,74 @@ function EmployeeFormModal({
           <div className="field">
             <label htmlFor="employee-plate">Placa de vehículo</label>
             <input id="employee-plate" value={vehiclePlate} onChange={(event) => setVehiclePlate(event.target.value)} />
+          </div>
+        </div>
+        <h3 className="form-section-title">Datos personales y puesto</h3>
+        <div className="form-grid two">
+          <div className="field">
+            <label htmlFor="employee-birth-date">Fecha de nacimiento</label>
+            <input id="employee-birth-date" type="date" value={birthDate} onChange={(event) => setBirthDate(event.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="employee-gender">Sexo</label>
+            <select id="employee-gender" value={gender} onChange={(event) => setGender(event.target.value)}>
+              <option value="">Selecciona</option>
+              <option value="M">Masculino</option>
+              <option value="F">Femenino</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="employee-marital-status">Estado civil</label>
+            <select id="employee-marital-status" value={maritalStatus} onChange={(event) => setMaritalStatus(event.target.value)}>
+              <option value="">Selecciona</option>
+              <option value="SOLTERO">Soltero/a</option>
+              <option value="CASADO">Casado/a</option>
+              <option value="UNION_DE_HECHO">Unión de hecho</option>
+              <option value="DIVORCIADO">Divorciado/a</option>
+              <option value="VIUDO">Viudo/a</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="employee-nationality">Nacionalidad</label>
+            <input id="employee-nationality" value={nationality} onChange={(event) => setNationality(event.target.value)} placeholder="Nicaragüense" />
+          </div>
+          <div className="field">
+            <label htmlFor="employee-job-title">Cargo</label>
+            <input id="employee-job-title" value={jobTitle} onChange={(event) => setJobTitle(event.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="employee-dependents">Número de dependientes</label>
+            <input id="employee-dependents" type="number" min={0} max={30} value={dependentsCount} onChange={(event) => setDependentsCount(event.target.value)} />
+          </div>
+        </div>
+        <h3 className="form-section-title">Contacto</h3>
+        <div className="form-grid two">
+          <div className="field">
+            <label htmlFor="employee-address">Dirección</label>
+            <input id="employee-address" value={address} onChange={(event) => setAddress(event.target.value)} maxLength={300} />
+          </div>
+          <div className="field">
+            <label htmlFor="employee-mobile">Celular</label>
+            <input id="employee-mobile" value={mobilePhone} onChange={(event) => setMobilePhone(event.target.value)} placeholder="88881234" />
+          </div>
+          <div className="field">
+            <label htmlFor="employee-home-phone">Teléfono</label>
+            <input id="employee-home-phone" value={homePhone} onChange={(event) => setHomePhone(event.target.value)} placeholder="27821234" />
+          </div>
+        </div>
+        <h3 className="form-section-title">Contacto de emergencia</h3>
+        <div className="form-grid two">
+          <div className="field">
+            <label htmlFor="employee-emergency-name">Nombre</label>
+            <input id="employee-emergency-name" value={emergencyContactName} onChange={(event) => setEmergencyContactName(event.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="employee-emergency-relationship">Parentesco</label>
+            <input id="employee-emergency-relationship" value={emergencyContactRelationship} onChange={(event) => setEmergencyContactRelationship(event.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="employee-emergency-phone">Teléfono</label>
+            <input id="employee-emergency-phone" value={emergencyContactPhone} onChange={(event) => setEmergencyContactPhone(event.target.value)} placeholder="87771234" />
           </div>
         </div>
         <label className="checkbox-row">
