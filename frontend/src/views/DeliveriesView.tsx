@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   ApiError,
@@ -10,7 +10,16 @@ import {
 } from '../api';
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
+import { ProvisionalReceipt } from '../components/ProvisionalReceipt';
 import { describeError, formatDateTime, formatMoney } from '../lib/format';
+import {
+  createIndexedDbOfflineStore,
+  enqueueOfflineDelivery,
+  isOfflineMethodAllowed,
+  syncOfflineDeliveries,
+  type OfflineDeliveryEntry,
+  type OfflineQueueStore,
+} from '../lib/offline-queue';
 
 interface DeliveriesViewProps {
   token: string;
@@ -25,6 +34,25 @@ function stopBadge(outcome: string) {
   if (outcome === 'DELIVERED') return 'success';
   if (outcome === 'FAILED_ATTEMPT') return 'warning';
   return 'neutral';
+}
+
+function runStatusLabel(status: string) {
+  if (status === 'IN_PROGRESS') return 'En curso';
+  if (status === 'SETTLED') return 'Liquidada';
+  if (status === 'CANCELLED') return 'Cancelada';
+  return status;
+}
+
+function runStatusTone(status: string) {
+  if (status === 'SETTLED') return 'success';
+  if (status === 'CANCELLED') return 'danger';
+  return 'info';
+}
+
+function stopOutcomeLabel(outcome: string) {
+  if (outcome === 'DELIVERED') return 'Entregado';
+  if (outcome === 'FAILED_ATTEMPT') return 'Intento fallido';
+  return 'Pendiente';
 }
 
 export function DeliveriesView({ token, role, branchId, onUnauthorized }: DeliveriesViewProps) {
@@ -44,6 +72,19 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
   const [selectedRunId, setSelectedRunId] = useState('');
   const [completeStop, setCompleteStop] = useState<DeliveryStop | null>(null);
   const [settleRun, setSettleRun] = useState<DeliveryRun | null>(null);
+  const offlineStore = useMemo(() => createIndexedDbOfflineStore(), []);
+  const [offlineEntries, setOfflineEntries] = useState<OfflineDeliveryEntry[]>([]);
+  const [provisionalEntry, setProvisionalEntry] = useState<OfflineDeliveryEntry | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const syncRef = useRef<() => void>(() => {});
+
+  const refreshOffline = useCallback(async () => {
+    try {
+      setOfflineEntries(await offlineStore.list());
+    } catch {
+      setOfflineEntries([]);
+    }
+  }, [offlineStore]);
 
   const handleError = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -71,10 +112,50 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
     }
   }, [branchId, token, isAdmin, handleError]);
 
+  const syncPending = useCallback(async () => {
+    if (syncing || !token) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setNotice('Sin conexión. Los comprobantes provisionales seguirán guardados en este dispositivo.');
+      return;
+    }
+    setSyncing(true);
+    try {
+      const result = await syncOfflineDeliveries(offlineStore, (entry) =>
+        api.completeDeliveryStop(token, entry.stopId, entry.payload),
+      );
+      await refreshOffline();
+      if (result.synced > 0) {
+        setNotice(`${result.synced} parada(s) sincronizada(s). El recibo oficial REC-RUTA fue emitido por el servidor.`);
+        await reload();
+      }
+      if (result.conflicts > 0) {
+        setError(`${result.conflicts} registro(s) con conflicto de sincronización. La evidencia quedó preservada para revisión del ADMIN.`);
+      }
+      if (result.authFailed) onUnauthorized();
+      else if (result.synced === 0 && result.remaining === 0) {
+        setNotice('Cola offline sincronizada.');
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onUnauthorized();
+      else setError(describeErrorMessage(err));
+    } finally {
+      setSyncing(false);
+    }
+  }, [syncing, token, offlineStore, refreshOffline, reload, onUnauthorized]);
+
+  syncRef.current = () => { void syncPending(); };
+
   useEffect(() => {
     setSelectedRunId('');
     void reload();
   }, [reload]);
+
+  useEffect(() => {
+    void refreshOffline();
+    const onOnline = () => syncRef.current();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [refreshOffline]);
 
   useEffect(() => {
     if (!branchId || !canDispatch) return;
@@ -88,6 +169,10 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
 
   const selectedRun = runs.find((run) => run.id === selectedRunId) ?? null;
   const pendingRun = (run: DeliveryRun) => run.stops.some((stop) => stop.outcome === 'PENDING' || stop.syncConflict);
+  const localPendingForRun = (runId: string) => offlineEntries.some((entry) => entry.runId === runId && entry.status !== 'SYNCED');
+  const localPendingForStop = (stopId: string) => offlineEntries.find((entry) => entry.stopId === stopId && entry.status === 'PENDING');
+  const pendingOffline = offlineEntries.filter((entry) => entry.status === 'PENDING');
+  const conflictOffline = offlineEntries.filter((entry) => entry.status === 'CONFLICT');
 
   return (
     <div className="view-stack">
@@ -98,6 +183,11 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
           <p className="muted">Rutas, intentos, comprobantes y liquidación de cobros en calle.</p>
         </div>
         <div className="view-actions">
+          {offlineEntries.length > 0 && (
+            <button type="button" className="btn btn-secondary" onClick={() => void syncPending()} disabled={syncing}>
+              <Icon name="refresh" size={16} /> {syncing ? 'Sincronizando…' : `Sincronizar pendientes (${offlineEntries.length})`}
+            </button>
+          )}
           <button type="button" className="btn btn-secondary" onClick={() => void reload()} disabled={loading}>
             <Icon name="refresh" size={16} /> Actualizar
           </button>
@@ -118,6 +208,23 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
 
       {error && <div className="alert alert-error">{error}</div>}
       {notice && <div className="alert alert-success">{notice}</div>}
+      {(pendingOffline.length > 0 || conflictOffline.length > 0) && (
+        <section className="alert alert-warning offline-queue-box">
+          <strong>Cola offline de este dispositivo:</strong> {pendingOffline.length} pendiente(s), {conflictOffline.length} conflicto(s).
+          <div className="row-actions">
+            {pendingOffline.map((entry) => (
+              <button key={entry.idempotencyKey} type="button" className="btn btn-secondary btn-sm" onClick={() => setProvisionalEntry(entry)}>
+                Ver provisional {entry.provisionalCode} · {entry.trackingCode}
+              </button>
+            ))}
+            {conflictOffline.map((entry) => (
+              <span key={entry.idempotencyKey} className="badge badge-danger">
+                SYNC_CONFLICT {entry.provisionalCode} · {entry.trackingCode}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
 
       {tab === 'routes' && (
         <div className="delivery-layout">
@@ -139,7 +246,7 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
                       <tr key={run.id} className={run.id === selectedRunId ? 'row-selected' : ''} onClick={() => setSelectedRunId(run.id)}>
                         <td><strong>{run.runCode}</strong></td>
                         <td>{run.courier.fullName}</td>
-                        <td>__BADGE__</td>
+                        <td><span className={`badge badge-${runStatusTone(run.status)}`}>{runStatusLabel(run.status)}</span></td>
                         <td>{run.stops.filter((stop) => stop.outcome === 'DELIVERED').length}/{run.stops.length}</td>
                         <td>{formatMoney(run.collectedCashNio, 'NIO')}</td>
                         <td>{formatDateTime(run.startedAt)}</td>
@@ -159,8 +266,11 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
                   <p className="muted">{selectedRun.courier.fullName} · {formatDateTime(selectedRun.startedAt)}</p>
                 </div>
                 <div className="row-actions">
-                  __BADGE__
-                  {canSettle && selectedRun.status === 'IN_PROGRESS' && !pendingRun(selectedRun) && (
+                  <span className={`badge badge-${runStatusTone(selectedRun.status)}`}>{runStatusLabel(selectedRun.status)}</span>
+                  {localPendingForRun(selectedRun.id) && (
+                    <span className="badge badge-warning">Cola offline pendiente: no se puede liquidar</span>
+                  )}
+                  {canSettle && selectedRun.status === 'IN_PROGRESS' && !pendingRun(selectedRun) && !localPendingForRun(selectedRun.id) && (
                     <button type="button" className="btn btn-primary btn-sm" onClick={() => setSettleRun(selectedRun)}>Liquidar ruta</button>
                   )}
                 </div>
@@ -178,7 +288,12 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
                         <strong>#{stop.sequence} · {stop.trackingCode}</strong>
                         <p className="muted">{stop.shipment.customer?.fullName ?? 'Sin cliente'} · {stop.shipment.deliveryAddress || stop.shipment.customer?.address || 'Sin dirección'}</p>
                       </div>
-                      __BADGE__
+                      <div className="row-actions">
+                        <span className={`badge badge-${stopBadge(stop.outcome)}`}>{stopOutcomeLabel(stop.outcome)}</span>
+                        {stop.syncConflict && <span className="badge badge-danger">SYNC_CONFLICT</span>}
+                        {stop.isOfflineSync && stop.outcome !== 'PENDING' && <span className="badge badge-info">Sincronizado offline</span>}
+                        {localPendingForStop(stop.id) && <span className="badge badge-warning">En cola offline</span>}
+                      </div>
                     </div>
                     <div className="delivery-stop-meta">
                       <span>Saldo guía: {formatMoney(stop.shipment.totalBaseNio, 'NIO')}</span>
@@ -193,9 +308,17 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
                       </p>
                     )}
                     {stop.outcome === 'FAILED_ATTEMPT' && <p className="muted">Motivo: {stop.failureReason}</p>}
-                    {stop.outcome === 'PENDING' && ['ADMIN', 'REPARTIDOR'].includes(role) && selectedRun.status === 'IN_PROGRESS' && (
+                    {stop.outcome === 'PENDING' && !localPendingForStop(stop.id) && ['ADMIN', 'REPARTIDOR'].includes(role) && selectedRun.status === 'IN_PROGRESS' && (
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCompleteStop(stop)}>
                         Registrar resultado
+                      </button>
+                    )}
+                    {localPendingForStop(stop.id) && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => {
+                        const entry = localPendingForStop(stop.id);
+                        if (entry) setProvisionalEntry(entry);
+                      }}>
+                        Ver comprobante provisional
                       </button>
                     )}
                   </article>
@@ -231,8 +354,16 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
       {completeStop && (
         <CompleteStopModal
           token={token}
+          runId={selectedRunId}
           stop={completeStop}
+          offlineStore={offlineStore}
           onClose={() => setCompleteStop(null)}
+          onQueued={async (entry) => {
+            setCompleteStop(null);
+            setProvisionalEntry(entry);
+            await refreshOffline();
+            setNotice(`Parada guardada sin conexión. Comprobante provisional ${entry.provisionalCode}.`);
+          }}
           onDone={async (message) => {
             setCompleteStop(null);
             setNotice(message);
@@ -241,6 +372,8 @@ export function DeliveriesView({ token, role, branchId, onUnauthorized }: Delive
           onError={handleError}
         />
       )}
+
+      {provisionalEntry && <ProvisionalReceipt entry={provisionalEntry} onClose={() => setProvisionalEntry(null)} />}
 
       {settleRun && (
         <SettleRunModal
@@ -345,7 +478,16 @@ function CreateRunModal({
   );
 }
 
-function CompleteStopModal({ token, stop, onClose, onDone, onError }: { token: string; stop: DeliveryStop; onClose: () => void; onDone: (message: string) => void; onError: (err: unknown) => void }) {
+function CompleteStopModal({ token, runId, stop, offlineStore, onClose, onDone, onQueued, onError }: {
+  token: string;
+  runId: string;
+  stop: DeliveryStop;
+  offlineStore: OfflineQueueStore;
+  onClose: () => void;
+  onDone: (message: string) => void;
+  onQueued: (entry: OfflineDeliveryEntry) => void | Promise<void>;
+  onError: (err: unknown) => void;
+}) {
   const [outcome, setOutcome] = useState<'DELIVERED' | 'FAILED_ATTEMPT'>('DELIVERED');
   const [method, setMethod] = useState<'CASH_NIO' | 'CASH_USD' | 'TRANSFER_NIO' | 'PREPAID_OR_CREDIT'>('CASH_NIO');
   const [collected, setCollected] = useState(stop.shipment.totalBaseNio);
@@ -356,6 +498,7 @@ function CompleteStopModal({ token, stop, onClose, onDone, onError }: { token: s
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [localError, setLocalError] = useState('');
+  const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
   const useMyLocation = () => {
     if (!navigator.geolocation) { setLocalError('Este dispositivo no soporta GPS.'); return; }
@@ -368,12 +511,22 @@ function CompleteStopModal({ token, stop, onClose, onDone, onError }: { token: s
 
   const submit = async () => {
     if (!coords) { setLocalError('Captura tu ubicación GPS antes de registrar la parada.'); return; }
+    const mustQueue = offline || browserOffline;
+    if (outcome === 'DELIVERED' && method === 'TRANSFER_NIO' && mustQueue) {
+      setLocalError('La transferencia requiere conexión. Registra un intento fallido o espera señal.');
+      return;
+    }
+    if (outcome === 'DELIVERED' && mustQueue && !isOfflineMethodAllowed(method)) {
+      setLocalError('Sin conexión solo se permite efectivo NIO/USD o prepagado/crédito autorizado.');
+      return;
+    }
     setSaving(true); setLocalError('');
     try {
       const key = crypto.randomUUID();
+      const recordedAt = new Date().toISOString();
       const base = {
         idempotencyKey: key, outcome, latitude: coords.lat, longitude: coords.lng, proofPhotoUrl: proofPhotoUrl.trim(),
-        clientRecordedAt: new Date().toISOString(), isOfflineSync: offline,
+        clientRecordedAt: recordedAt, isOfflineSync: mustQueue,
       };
       const payload = outcome === 'DELIVERED'
         ? {
@@ -385,6 +538,17 @@ function CompleteStopModal({ token, stop, onClose, onDone, onError }: { token: s
             ...(method === 'TRANSFER_NIO' ? { collectedTransferNio: collected, transferReference: receivedByName.trim() } : {}),
           }
         : { ...base, failureReason: failureReason.trim() };
+      if (mustQueue) {
+        const entry = await enqueueOfflineDelivery(offlineStore, {
+          stopId: stop.id,
+          runId,
+          trackingCode: stop.trackingCode,
+          sequence: stop.sequence,
+          payload: payload as never,
+        });
+        await onQueued(entry);
+        return;
+      }
       const result = await api.completeDeliveryStop(token, stop.id, payload as never);
       onDone(result.stop.deliveryReceipt ? `Entrega registrada. Comprobante ${result.stop.deliveryReceipt.receiptNumber}` : 'Intento fallido registrado; la guía volvió a bodega.');
     } catch (err) {
@@ -412,7 +576,7 @@ function CompleteStopModal({ token, stop, onClose, onDone, onError }: { token: s
               <select value={method} onChange={(event) => { const next = event.target.value as typeof method; setMethod(next); if (next === 'PREPAID_OR_CREDIT') setCollected('0.00'); else setCollected(stop.shipment.totalBaseNio); }}>
                 <option value="CASH_NIO">Efectivo Córdobas</option>
                 <option value="CASH_USD">Efectivo Dólares</option>
-                <option value="TRANSFER_NIO" disabled={offline}>Transferencia NIO (requiere conexión)</option>
+                <option value="TRANSFER_NIO" disabled={offline || browserOffline}>Transferencia NIO (requiere conexión)</option>
                 <option value="PREPAID_OR_CREDIT">Prepagado / Crédito autorizado</option>
               </select>
             </label>
@@ -495,7 +659,7 @@ function ZonesPanel({ token, branchId, zones, canEdit, onSaved, onError }: { tok
       )}
       {zones.length === 0 ? <p className="empty-state">Sin zonas configuradas.</p> : (
         <div className="table-wrap"><table className="data-table"><thead><tr><th>Nombre</th><th>Tarifa</th><th>Estado</th><th /></tr></thead>
-          <tbody>{zones.map((zone) => <tr key={zone.id}><td>{zone.name}</td><td>{formatMoney(zone.feeNio, 'NIO')}</td><td>__BADGE__</td><td>{canEdit && <button type="button" className="btn btn-secondary btn-sm" onClick={() => void toggle(zone)}>{zone.active ? 'Desactivar' : 'Activar'}</button>}</td></tr>)}</tbody>
+          <tbody>{zones.map((zone) => <tr key={zone.id}><td>{zone.name}</td><td>{formatMoney(zone.feeNio, 'NIO')}</td><td><span className={`badge badge-${zone.active ? 'success' : 'neutral'}`}>{zone.active ? 'Activa' : 'Inactiva'}</span></td><td>{canEdit && <button type="button" className="btn btn-secondary btn-sm" onClick={() => void toggle(zone)}>{zone.active ? 'Desactivar' : 'Activar'}</button>}</td></tr>)}</tbody>
         </table></div>
       )}
     </section>

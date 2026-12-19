@@ -2455,3 +2455,42 @@ a {
     justify-self: end;
   }
 }
+
+.offline-queue-box {
+  display: grid;
+  gap: 8px;
+}
+
+.provisional-receipt {
+  display: grid;
+  gap: 12px;
+}
+
+.provisional-banner {
+  border: 2px dashed #b45309;
+  background: #fffbeb;
+  color: #92400e;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-align: center;
+  padding: 14px 10px;
+  border-radius: 10px;
+}
+
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+}
+
+.summary-grid dt {
+  color: #64748b;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.summary-grid dd {
+  margin: 2px 0 0;
+}

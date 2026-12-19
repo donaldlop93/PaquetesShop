@@ -69,7 +69,24 @@ export async function completeDeliveryStop(
     }
     if (stop.outcome !== 'PENDING') {
       if (stop.completionIdempotencyKey === input.idempotencyKey) return { runId: run.id, stopId: stop.id, replayed: true, conflict: false };
-      throw new HttpError(409, 'STOP_ALREADY_COMPLETED');
+      await tx.deliveryStop.update({
+        where: { id: stop.id },
+        data: { syncConflict: true, syncError: 'SYNC_CONFLICT' },
+      });
+      await writeAuditLog(tx, {
+        userId: actor.userId,
+        action: 'DELIVERY_SYNC_CONFLICT',
+        entityType: 'DeliveryStop',
+        entityId: stop.id,
+        metadata: {
+          runCode: run.runCode,
+          shipmentId: stop.shipmentId,
+          alreadyOutcome: stop.outcome,
+          isOfflineSync: input.isOfflineSync === true,
+        },
+        ipAddress: actor.ipAddress,
+      });
+      return { runId: run.id, stopId: stop.id, replayed: false, conflict: true };
     }
     if (run.status === 'SETTLED') throw new HttpError(409, 'DELIVERY_RUN_SETTLED');
 

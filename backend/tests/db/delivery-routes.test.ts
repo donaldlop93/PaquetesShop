@@ -300,6 +300,24 @@ describe('delivery zones and motomandados', () => {
     expect(returned.status).toBe('EN_BODEGA_JINOTEGA');
     expect(returned.deliveryAttemptCount).toBe(1);
 
+    const duplicateOffline = await request(app).patch(`/api/v1/delivery-stops/${stopA}/complete`).set('Authorization', tokenFor(courier.user, courier.employeeId)).send({
+      idempotencyKey: crypto.randomUUID(),
+      outcome: 'DELIVERED',
+      collectionMethod: 'CASH_NIO',
+      collectedNio: '100.00',
+      receivedByName: 'Receptor',
+      latitude: 13.09,
+      longitude: -86.0,
+      proofPhotoUrl: '/api/v1/uploads/pod.jpg',
+      isOfflineSync: true,
+    });
+    expect(duplicateOffline.status).toBe(409);
+    expect(duplicateOffline.body.error).toBe('SYNC_CONFLICT');
+    const conflictOriginal = await prisma.deliveryStop.findUniqueOrThrow({ where: { id: stopA } });
+    expect(conflictOriginal.syncConflict).toBe(true);
+    expect(conflictOriginal.syncError).toBe('SYNC_CONFLICT');
+    expect(conflictOriginal.failureReason).toBe('Cliente ausente');
+
     await prisma.shipment.update({ where: { id: b.id }, data: { status: 'ANULADO' } });
     const conflict = await request(app).patch(`/api/v1/delivery-stops/${stopB}/complete`).set('Authorization', tokenFor(courier.user, courier.employeeId)).send({
       idempotencyKey: crypto.randomUUID(),
