@@ -7,6 +7,7 @@ import {
   type Shipment,
   type Tariff,
 } from '../api';
+import { BatchDeliverModal } from '../components/BatchDeliverModal';
 import { CsvImportModal } from '../components/CsvImportModal';
 import { Icon } from '../components/Icon';
 import { ShipmentDetailModal } from '../components/ShipmentDetailModal';
@@ -51,9 +52,24 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
   const [showImport, setShowImport] = useState(false);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showBatch, setShowBatch] = useState(false);
 
   const canCreate = ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA'].includes(role);
   const canCancel = canCancelShipments(role);
+  const canBatch = ['ADMIN', 'CAJERO'].includes(role);
+  const selectedShipments = useMemo(
+    () => shipments.filter((shipment) => selectedIds.includes(shipment.id)),
+    [shipments, selectedIds],
+  );
+  const selectedCustomerIds = useMemo(
+    () => new Set(selectedShipments.map((shipment) => shipment.customerId).filter(Boolean)),
+    [selectedShipments],
+  );
+  const batchCustomerId = selectedCustomerIds.size === 1 ? [...selectedCustomerIds][0] ?? null : null;
+  const batchCustomerName = batchCustomerId
+    ? customers.find((customer) => customer.id === batchCustomerId)?.fullName ?? 'Cliente registrado'
+    : '';
 
   const customerMap = useMemo(
     () => new Map(customers.map((customer) => [customer.id, customer.fullName])),
@@ -90,6 +106,7 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
 
   useEffect(() => {
     setPage(1);
+    setSelectedIds([]);
   }, [branchId, appliedSearch, status]);
 
   useEffect(() => {
@@ -230,6 +247,30 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
           </div>
         </div>
 
+        {canBatch && selectedShipments.length > 0 && (
+          <div className="batch-bar">
+            <span>
+              {selectedShipments.length} guía(s) seleccionada(s)
+              {selectedCustomerIds.size > 1
+                ? ' · mezcla de clientes (bloqueado)'
+                : batchCustomerId
+                  ? ` · ${batchCustomerName}`
+                  : ''}
+            </span>
+            <div className="inline-actions">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelectedIds([])}>Limpiar</button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!batchCustomerId}
+                onClick={() => setShowBatch(true)}
+              >
+                Entregar lote en mostrador
+              </button>
+            </div>
+          </div>
+        )}
+
         {loading ? (
           <div className="loading-block">Cargando guías…</div>
         ) : shipments.length === 0 ? (
@@ -262,6 +303,7 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
               <table className="data-table">
                 <thead>
                   <tr>
+                    {canBatch && <th aria-label="Seleccionar" />}
                     <th>Guía</th>
                     <th>Cliente</th>
                     <th>Ruta y peso</th>
@@ -276,6 +318,22 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
                     const balance = Number(shipment.totalBaseNio) - Number(shipment.paidBaseNio);
                     return (
                       <tr key={shipment.id} className="clickable-row" onClick={() => setDetailId(shipment.id)}>
+                        {canBatch && (
+                          <td onClick={(event) => event.stopPropagation()}>
+                            {shipment.status === 'EN_BODEGA_JINOTEGA' && shipment.customerId && (
+                              <input
+                                type="checkbox"
+                                aria-label={`Seleccionar ${shipment.trackingCode}`}
+                                checked={selectedIds.includes(shipment.id)}
+                                onChange={(event) => {
+                                  setSelectedIds((current) =>
+                                    event.target.checked ? [...current, shipment.id] : current.filter((id) => id !== shipment.id),
+                                  );
+                                }}
+                              />
+                            )}
+                          </td>
+                        )}
                         <td>
                           <strong className="mono">{shipment.trackingCode}</strong>
                           <span className="cell-sub">
@@ -384,6 +442,24 @@ export function ShipmentsView({ token, role, branchId, onUnauthorized }: Shipmen
                 ? `Manifiesto procesado con ${result.summary.errores} errores. Revisa el detalle por fila.`
                 : 'Manifiesto importado. Las guías y conciliaciones se actualizaron.',
             );
+            void loadShipments();
+          }}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
+
+      {showBatch && batchCustomerId && (
+        <BatchDeliverModal
+          token={token}
+          branchId={branchId}
+          customerId={batchCustomerId}
+          customerName={batchCustomerName}
+          shipments={selectedShipments}
+          onClose={() => setShowBatch(false)}
+          onDone={(receiptNumber) => {
+            setShowBatch(false);
+            setSelectedIds([]);
+            flash(`Lote entregado. Comprobante consolidado ${receiptNumber}.`);
             void loadShipments();
           }}
           onUnauthorized={onUnauthorized}

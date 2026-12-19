@@ -2810,3 +2810,4 @@ a {
   .pj-hero-actions .pj-btn { width: 100%; box-sizing: border-box; }
 }
 .public-receipt-actions { margin: 16px 0; display: flex; gap: 10px; }
+.batch-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; padding: 10px 14px; margin: 0 0 12px; font-size: 13px; color: #7c2d12; }

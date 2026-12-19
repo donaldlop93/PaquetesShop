@@ -586,6 +586,7 @@ model DeliveryReceipt {
   id            String                    @id @default(cuid())
   receiptNumber String                    @unique
   publicToken   String                    @unique
+  batchIdempotencyKey String?              @unique
   branchId      String
   branch        Branch                    @relation(fields: [branchId], references: [id])
   customerId    String?

@@ -1228,6 +1228,20 @@ export const api = {
   ): Promise<{ original: JournalEntry; reversal: JournalEntry }> {
     return post(`/api/v1/journal-entries/${encodeURIComponent(id)}/reverse`, token, input);
   },
+  batchDeliver(
+    token: string,
+    input: {
+      idempotencyKey: string;
+      customerId: string;
+      branchId?: string;
+      shipmentIds: string[];
+      receivedByName: string;
+      receivedByDocument?: string | null;
+      deliveryNotes?: string | null;
+    },
+  ): Promise<{ receipt: { id: string; receiptNumber: string; publicToken: string; issuedAt: string; shipments: Array<{ id: string; trackingCode: string }> }; replayed: boolean }> {
+    return post('/api/v1/shipments/batch-deliver', token, input);
+  },
   async downloadShipmentPdf(token: string, id: string): Promise<Blob> {
     const response = await fetch(`/api/v1/shipments/${encodeURIComponent(id)}/pdf`, {
       headers: { Authorization: `Bearer ${token}` },

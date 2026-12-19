@@ -16,6 +16,7 @@ import {
 } from '../services/shipment.service.js';
 import { transitionShipmentStatus } from '../services/shipment-status.service.js';
 import { generateShipmentPdf } from '../services/pdf.service.js';
+import { batchDeliverShipments } from '../services/batch-deliver.service.js';
 
 const nonNegativeDecimalField = (maxDecimals: number) =>
   z
@@ -102,6 +103,18 @@ const pendingShipmentsQuerySchema = z
 const cancelShipmentSchema = z
   .object({
     reason: z.string().trim().min(5).max(300),
+  })
+  .strict();
+
+const batchDeliverSchema = z
+  .object({
+    idempotencyKey: z.string().uuid(),
+    customerId: z.string().trim().min(1).max(64),
+    branchId: z.string().trim().min(1).max(64).optional(),
+    shipmentIds: z.array(z.string().trim().min(1).max(64)).min(1).max(50),
+    receivedByName: z.string().trim().min(2).max(120),
+    receivedByDocument: z.string().trim().max(30).nullable().optional(),
+    deliveryNotes: z.string().trim().max(300).nullable().optional(),
   })
   .strict();
 
@@ -204,6 +217,17 @@ export function createShipmentRouter(deps: AppLocals): Router {
         customerId: query.customerId,
       });
       res.status(200).json({ shipments: shipments.map(serializeShipment) });
+    }),
+  );
+
+  router.post(
+    '/batch-deliver',
+    requireRole('ADMIN', 'CAJERO'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const input = parseBody(batchDeliverSchema, req.body);
+      const result = await batchDeliverShipments(deps.prisma, input, req.auth, req.ip ?? null);
+      res.status(result.replayed ? 200 : 201).json(result);
     }),
   );
 
