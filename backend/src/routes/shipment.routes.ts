@@ -15,6 +15,7 @@ import {
   serializeShipment,
 } from '../services/shipment.service.js';
 import { transitionShipmentStatus } from '../services/shipment-status.service.js';
+import { generateShipmentPdf } from '../services/pdf.service.js';
 
 const nonNegativeDecimalField = (maxDecimals: number) =>
   z
@@ -203,6 +204,45 @@ export function createShipmentRouter(deps: AppLocals): Router {
         customerId: query.customerId,
       });
       res.status(200).json({ shipments: shipments.map(serializeShipment) });
+    }),
+  );
+
+  router.get(
+    '/:id/pdf',
+    requireRole('ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const shipment = await getShipment(deps.prisma, req.params.id);
+      assertBranchAccess(req.auth, shipment.branchId);
+      const serialized = serializeShipment(shipment);
+      const customer = shipment.customerId
+        ? await deps.prisma.customer.findUnique({ where: { id: shipment.customerId }, select: { fullName: true } })
+        : null;
+      const pdf = await generateShipmentPdf({
+        trackingCode: serialized.trackingCode,
+        status: shipment.status,
+        modality: shipment.modality,
+        description: shipment.description,
+        declaredWeightLb: shipment.declaredWeightLb.toFixed(2),
+        verifiedWeightLb: shipment.verifiedWeightLb ? shipment.verifiedWeightLb.toFixed(2) : null,
+        currency: shipment.currency,
+        subtotalOriginal: shipment.subtotalOriginal.toFixed(2),
+        discountPercent: shipment.discountPercent.toFixed(2),
+        discountAmountNio: shipment.discountAmountNio.toFixed(2),
+        taxOriginal: shipment.taxOriginal.toFixed(2),
+        totalOriginal: shipment.totalOriginal.toFixed(2),
+        totalBaseNio: shipment.totalBaseNio.toFixed(2),
+        paidBaseNio: shipment.paidBaseNio.toFixed(2),
+        createdAt: shipment.createdAt.toISOString(),
+        warehouseReceiptNumber: serialized.warehouseReceipt?.number ?? null,
+        customerName: customer?.fullName ?? null,
+        deliveredAt: shipment.deliveredAt ? shipment.deliveredAt.toISOString() : null,
+        receivedByName: shipment.receivedByName,
+      });
+      const safeCode = shipment.trackingCode.replace(/[^A-Za-z0-9_-]/g, '_');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="${safeCode}.pdf"`);
+      res.status(200).send(pdf);
     }),
   );
 

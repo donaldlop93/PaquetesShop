@@ -1228,6 +1228,16 @@ export const api = {
   ): Promise<{ original: JournalEntry; reversal: JournalEntry }> {
     return post(`/api/v1/journal-entries/${encodeURIComponent(id)}/reverse`, token, input);
   },
+  async downloadShipmentPdf(token: string, id: string): Promise<Blob> {
+    const response = await fetch(`/api/v1/shipments/${encodeURIComponent(id)}/pdf`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new ApiError(response.status, data?.error ?? 'REQUEST_FAILED');
+    }
+    return response.blob();
+  },
   getTrialBalance(token: string, query: ReportQuery): Promise<{ report: TrialBalanceReport }> {
     return request(`/api/v1/reports/trial-balance${reportQueryString(query)}`, { method: 'GET' }, token);
   },

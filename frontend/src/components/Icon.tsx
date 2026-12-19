@@ -24,7 +24,9 @@ export type IconName =
   | 'chevronLeft'
   | 'chevronRight'
   | 'mapPin'
-  | 'fileText';
+  | 'fileText'
+  | 'download'
+  | 'printer';
 
 const PATHS: Record<IconName, string> = {
   dashboard: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
@@ -53,6 +55,8 @@ const PATHS: Record<IconName, string> = {
   chevronRight: 'M9 18l6-6-6-6',
   mapPin: 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0zM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   fileText: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h6',
+  download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
+  printer: 'M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z',
 };
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

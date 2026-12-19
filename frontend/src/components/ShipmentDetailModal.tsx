@@ -11,6 +11,7 @@ import {
 } from '../lib/format';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
+import { PrintShipmentModal } from './PrintShipmentModal';
 import { StatusBadge } from './StatusBadge';
 
 const ERROR_MESSAGES: Record<string, string> = {
@@ -50,6 +51,7 @@ export function ShipmentDetailModal({
   const [showCancel, setShowCancel] = useState(false);
   const [reason, setReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
+  const [showPrint, setShowPrint] = useState(false);
 
   const loadDetail = useCallback(async () => {
     setLoading(true);
@@ -101,6 +103,7 @@ export function ShipmentDetailModal({
     : '0.00';
 
   return (
+    <>
     <Modal
       title={shipment ? `Guía ${shipment.trackingCode}` : 'Detalle de guía'}
       subtitle={shipment ? `Creada el ${formatDate(shipment.createdAt)}` : 'Cargando información…'}
@@ -111,6 +114,12 @@ export function ShipmentDetailModal({
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cerrar
           </button>
+          {shipment && (
+            <button type="button" className="btn btn-secondary" onClick={() => setShowPrint(true)}>
+              <Icon name="printer" size={16} />
+              Imprimir / PDF
+            </button>
+          )}
           {shipment && canCancel && !terminal && !showCancel && (
             <button type="button" className="btn btn-danger" onClick={() => setShowCancel(true)}>
               Anular guía
@@ -298,5 +307,15 @@ export function ShipmentDetailModal({
         </div>
       )}
     </Modal>
+    {showPrint && shipment && (
+      <PrintShipmentModal
+        token={token}
+        shipment={shipment}
+        customerName={shipment.customerId ? customers.get(shipment.customerId) ?? 'Cliente registrado' : 'Público general'}
+        onClose={() => setShowPrint(false)}
+        onUnauthorized={onUnauthorized}
+      />
+    )}
+    </>
   );
 }

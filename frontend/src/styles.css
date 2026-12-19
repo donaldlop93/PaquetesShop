@@ -2581,3 +2581,21 @@ a {
 .public-receipt-grid dt { color: #5b6b80; }
 .public-receipt-grid dd { margin: 0; text-align: right; font-weight: 600; }
 @media (max-width: 560px) { .public-search { flex-direction: column; } .public-card { padding: 20px; } }
+
+/* Print documents */
+.print-area { border: 1px dashed #94a3b8; border-radius: 8px; padding: 16px; background: #fff; color: #111827; }
+.print-brand { font-weight: 800; color: #0b1f3a; letter-spacing: 0.04em; margin-bottom: 8px; }
+.print-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 20px; font-weight: 800; margin: 8px 0; }
+.print-grid { display: grid; grid-template-columns: 110px 1fr; gap: 4px 10px; font-size: 12px; margin: 10px 0; }
+.print-grid span { color: #5b6b80; }
+.print-foot { font-size: 10px; color: #5b6b80; margin-top: 10px; }
+.print-pending { color: #b45309; font-weight: 800; }
+.print-money { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 12px; margin: 10px 0; }
+.print-received { font-size: 12px; margin-top: 8px; }
+.print-controls { display: flex; flex-wrap: wrap; gap: 10px; }
+@media print {
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: fixed !important; left: 0 !important; top: 0 !important; width: 100% !important; border: none !important; border-radius: 0 !important; padding: 0 !important; margin: 0 !important; box-shadow: none !important; }
+  .size-80mm, .size-58mm { width: 100% !important; }
+}
