@@ -29,6 +29,7 @@ import { createHrRouter } from './routes/hr.routes.js';
 import { createExchangeRateRouter } from './routes/exchangeRate.routes.js';
 import { createJournalRouter } from './routes/journal.routes.js';
 import { createPaymentRouter } from './routes/payment.routes.js';
+import { createSupplierRouter } from './routes/payable.routes.js';
 import { createReportsRouter } from './routes/reports.routes.js';
 import { createSettingsRouter } from './routes/settings.routes.js';
 import { createShipmentRouter } from './routes/shipment.routes.js';
@@ -109,6 +110,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     app.use('/api/v1/customers', createCustomerRouter(locals));
     app.use('/api/v1/cash-sessions', createCashSessionRouter(locals));
     app.use('/api/v1/expenses', createExpenseRouter(locals));
+    app.use('/api/v1/suppliers', createSupplierRouter(locals));
     app.use('/api/v1/uploads', createUploadRouter(locals));
     app.use('/api/v1/cash-overages', createCashOverageRouter(locals));
     app.use('/api/v1/hr/employee-ar', createEmployeeReceivableRouter(locals));

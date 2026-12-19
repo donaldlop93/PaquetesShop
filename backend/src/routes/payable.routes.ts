@@ -1,0 +1,83 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import type { AppLocals } from '../app.js';
+import { HttpError, asyncHandler } from '../http/errors.js';
+import { parseBody } from '../http/validate.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
+import {
+  createSupplier,
+  listSuppliers,
+  serializeSupplier,
+  updateSupplier,
+} from '../services/supplier.service.js';
+
+const codeField = z
+  .string()
+  .trim()
+  .min(2)
+  .max(20)
+  .transform((value) => value.toUpperCase());
+
+const createSupplierSchema = z
+  .object({
+    code: codeField,
+    name: z.string().trim().min(1).max(120),
+    rucOrEin: z.string().trim().max(30).nullish(),
+    currency: z.enum(['NIO', 'USD']).default('USD'),
+    phone: z.string().trim().max(30).nullish(),
+  })
+  .strict();
+
+const updateSupplierSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    rucOrEin: z.string().trim().max(30).nullish(),
+    currency: z.enum(['NIO', 'USD']).optional(),
+    phone: z.string().trim().max(30).nullish(),
+  })
+  .strict();
+
+const listSuppliersQuerySchema = z
+  .object({
+    q: z.string().trim().max(120).optional(),
+  })
+  .strict();
+
+export function createSupplierRouter(deps: AppLocals): Router {
+  const router = Router();
+  router.use(requireAuth(deps.prisma, deps.jwtSecret ?? ''));
+
+  router.get(
+    '/',
+    requireRole('ADMIN', 'CONTADOR', 'CAJERO'),
+    asyncHandler(async (req, res) => {
+      const query = parseBody(listSuppliersQuerySchema, req.query);
+      const result = await listSuppliers(deps.prisma, query);
+      res.status(200).json(result);
+    }),
+  );
+
+  router.post(
+    '/',
+    requireRole('ADMIN', 'CONTADOR'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const input = parseBody(createSupplierSchema, req.body);
+      const supplier = await createSupplier(deps.prisma, input, req.auth, req.ip ?? null);
+      res.status(201).json({ supplier: serializeSupplier(supplier) });
+    }),
+  );
+
+  router.patch(
+    '/:id',
+    requireRole('ADMIN', 'CONTADOR'),
+    asyncHandler(async (req, res) => {
+      if (!req.auth) throw new HttpError(401, 'UNAUTHENTICATED');
+      const input = parseBody(updateSupplierSchema, req.body);
+      const supplier = await updateSupplier(deps.prisma, req.params.id, input, req.auth, req.ip ?? null);
+      res.status(200).json({ supplier: serializeSupplier(supplier) });
+    }),
+  );
+
+  return router;
+}
