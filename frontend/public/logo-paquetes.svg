@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Paquetes Jinotega">
+  <circle cx="256" cy="256" r="246" fill="#f7f3ea" stroke="#e8620c" stroke-width="20"/>
+  <g>
+    <rect x="76" y="192" width="92" height="18" rx="9" fill="#e8620c"/>
+    <rect x="60" y="228" width="108" height="18" rx="9" fill="#e8620c"/>
+    <rect x="88" y="264" width="80" height="18" rx="9" fill="#e8620c"/>
+  </g>
+  <g>
+    <polygon points="238,98 368,158 282,200 152,140" fill="#0a2a43"/>
+    <polygon points="152,140 282,200 282,356 152,296" fill="#0a2a43"/>
+    <polygon points="282,200 368,158 368,314 282,356" fill="#082235"/>
+    <polygon points="212,119 342,179 328,186 198,126" fill="#f7f3ea"/>
+    <polygon points="322,208 340,199 340,233 322,242" fill="#f7f3ea"/>
+  </g>
+  <text x="256" y="452" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="800" letter-spacing="1" fill="#0a2a43">PAQUETES</text>
+</svg>

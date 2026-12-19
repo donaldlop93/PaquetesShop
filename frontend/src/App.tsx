@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+﻿import { useCallback, useMemo, useState } from 'react';
 import { api, ApiError, type Branch, type LoginResponse } from './api';
 import { Icon, type IconName } from './components/Icon';
 import { ROLE_LABELS } from './lib/format';
@@ -28,7 +28,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', label: 'Panel', icon: 'dashboard', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'] },
   { id: 'customers', label: 'Clientes', icon: 'users', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'] },
-  { id: 'shipments', label: 'Guías', icon: 'package', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'] },
+  { id: 'shipments', label: 'GuÃ­as', icon: 'package', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'] },
   { id: 'deliveries', label: 'Entregas', icon: 'truck', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'REPARTIDOR'] },
   { id: 'cash', label: 'Caja', icon: 'cash', roles: ['ADMIN', 'CAJERO'] },
   { id: 'payments', label: 'Pagos', icon: 'receipt', roles: ['ADMIN', 'CAJERO'] },
@@ -36,21 +36,21 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'reports', label: 'Reportes', icon: 'chart', roles: ['ADMIN', 'CONTADOR'] },
   { id: 'expenses', label: 'Gastos', icon: 'receipt', roles: ['ADMIN', 'CAJERO', 'CONTADOR'] },
   { id: 'hr', label: 'RRHH', icon: 'calendar', roles: ['ADMIN', 'CONTADOR', 'CAJERO', 'OPERADOR_BODEGA', 'REPARTIDOR'] },
-  { id: 'settings', label: 'Configuración', icon: 'settings', roles: ['ADMIN'] },
+  { id: 'settings', label: 'ConfiguraciÃ³n', icon: 'settings', roles: ['ADMIN'] },
 ];
 
 const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   dashboard: { title: 'Panel', subtitle: 'Resumen operativo de la sucursal' },
   customers: { title: 'Clientes', subtitle: 'Cartera global y datos de contacto' },
-  shipments: { title: 'Guías', subtitle: 'Registro y seguimiento de paquetes' },
+  shipments: { title: 'GuÃ­as', subtitle: 'Registro y seguimiento de paquetes' },
   deliveries: { title: 'Entregas', subtitle: 'Rutas, entregas y cobros en calle' },
   cash: { title: 'Caja', subtitle: 'Sesiones, arqueo ciego y gastos' },
-  payments: { title: 'Pagos', subtitle: 'Cobros mixtos, crédito y recibos' },
+  payments: { title: 'Pagos', subtitle: 'Cobros mixtos, crÃ©dito y recibos' },
   accounting: { title: 'Contabilidad', subtitle: 'Asientos, tasas y reportes' },
-  reports: { title: 'Reportes', subtitle: 'Estados financieros y antigüedad de saldos' },
+  reports: { title: 'Reportes', subtitle: 'Estados financieros y antigÃ¼edad de saldos' },
   expenses: { title: 'Gastos', subtitle: 'Gastos operativos, sobrantes y CxC empleados' },
   hr: { title: 'RRHH', subtitle: 'Asistencia GPS, permisos y prestaciones MITRAB' },
-  settings: { title: 'Configuración', subtitle: 'Sucursales, usuarios y reglas' },
+  settings: { title: 'ConfiguraciÃ³n', subtitle: 'Sucursales, usuarios y reglas' },
 };
 
 export function App() {
@@ -132,15 +132,15 @@ export function App() {
       />
       <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="brand-lockup light">
-          <span className="brand-mark">PJ</span>
+          <img src="/logo-paquetes.svg" alt="Paquetes Jinotega" className="brand-logo" />
           <div>
             <strong>Paquetes Jinotega</strong>
-            <span>Operación integral</span>
+            <span>OperaciÃ³n integral</span>
           </div>
         </div>
 
-        <nav className="sidebar-nav" aria-label="Navegación principal">
-          <p className="sidebar-section-label">Operación</p>
+        <nav className="sidebar-nav" aria-label="NavegaciÃ³n principal">
+          <p className="sidebar-section-label">OperaciÃ³n</p>
           {allowedNav.map((item) => (
             <button
               key={item.id}
@@ -164,7 +164,7 @@ export function App() {
           </div>
           <p className="sidebar-branch">
             <Icon name="mapPin" size={14} />
-            {currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'Sin sucursal'}
+            {currentBranch ? `${currentBranch.code} Â· ${currentBranch.name}` : 'Sin sucursal'}
           </p>
         </div>
       </aside>
@@ -176,7 +176,7 @@ export function App() {
               type="button"
               className="icon-button mobile-menu"
               onClick={() => setSidebarOpen(true)}
-              aria-label="Abrir menú"
+              aria-label="Abrir menÃº"
             >
               <Icon name="menu" size={20} />
             </button>
@@ -195,7 +195,7 @@ export function App() {
               >
                 {session.branches.map((branch) => (
                   <option key={branch.id} value={branch.id}>
-                    {branch.code} · {branch.name}
+                    {branch.code} Â· {branch.name}
                   </option>
                 ))}
               </select>
@@ -205,7 +205,7 @@ export function App() {
               type="button"
               className="btn btn-secondary btn-sm logout-button"
               onClick={handleLogout}
-              title="Cerrar sesión"
+              title="Cerrar sesiÃ³n"
             >
               <Icon name="logout" size={16} />
               <span>Salir</span>
@@ -239,7 +239,7 @@ export function App() {
             <CashView
               token={session.token}
               branchId={activeBranchId}
-              branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
+              branchName={currentBranch ? `${currentBranch.code} Â· ${currentBranch.name}` : 'la sucursal'}
               onUnauthorized={handleUnauthorized}
             />
           )}
@@ -248,7 +248,7 @@ export function App() {
               token={session.token}
               role={session.user.role}
               branchId={activeBranchId}
-              branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
+              branchName={currentBranch ? `${currentBranch.code} Â· ${currentBranch.name}` : 'la sucursal'}
               onUnauthorized={handleUnauthorized}
               onNavigateCash={() => navigate('cash')}
             />
@@ -260,7 +260,7 @@ export function App() {
             <AccountingView
               token={session.token}
               branchId={activeBranchId}
-              branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
+              branchName={currentBranch ? `${currentBranch.code} Â· ${currentBranch.name}` : 'la sucursal'}
               onUnauthorized={handleUnauthorized}
             />
           )}
@@ -268,7 +268,7 @@ export function App() {
             <ReportsView
               token={session.token}
               branchId={activeBranchId}
-              branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
+              branchName={currentBranch ? `${currentBranch.code} Â· ${currentBranch.name}` : 'la sucursal'}
               onUnauthorized={handleUnauthorized}
             />
           )}
@@ -277,7 +277,7 @@ export function App() {
               token={session.token}
               role={session.user.role}
               branchId={activeBranchId}
-              branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
+              branchName={currentBranch ? `${currentBranch.code} Â· ${currentBranch.name}` : 'la sucursal'}
               onUnauthorized={handleUnauthorized}
             />
           )}
@@ -303,3 +303,4 @@ export function App() {
     </div>
   );
 }
+

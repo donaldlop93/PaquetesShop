@@ -1,5 +1,27 @@
 import PDFDocument from 'pdfkit';
 
+function drawCompanyLogo(doc: PDFKit.PDFDocument, x: number, y: number, size: number) {
+  const cx = x + size / 2;
+  const cy = y + size / 2;
+  const r = size / 2 - 1.5;
+  doc.save();
+  doc.circle(cx, cy, r).fillAndStroke('#F7F3EA', '#E8620C');
+  doc.lineWidth(2.2).circle(cx, cy, r).stroke('#E8620C');
+  const boxX = x + size * 0.42;
+  const boxY = y + size * 0.16;
+  const w = size * 0.42;
+  const h = size * 0.44;
+  doc.fillColor('#0A2A43');
+  doc.polygon([boxX + w * 0.5, boxY], [boxX + w, boxY + h * 0.25], [boxX + w * 0.5, boxY + h * 0.5], [boxX, boxY + h * 0.25]).fill();
+  doc.polygon([boxX, boxY + h * 0.25], [boxX + w * 0.5, boxY + h * 0.5], [boxX + w * 0.5, boxY + h], [boxX, boxY + h * 0.75]).fill();
+  doc.polygon([boxX + w * 0.5, boxY + h * 0.5], [boxX + w, boxY + h * 0.25], [boxX + w, boxY + h * 0.75], [boxX + w * 0.5, boxY + h]).fill('#082235');
+  doc.lineWidth(2).strokeColor('#E8620C');
+  doc.moveTo(x + size * 0.16, y + size * 0.4).lineTo(x + size * 0.34, y + size * 0.4).stroke();
+  doc.moveTo(x + size * 0.12, y + size * 0.48).lineTo(x + size * 0.36, y + size * 0.48).stroke();
+  doc.moveTo(x + size * 0.18, y + size * 0.56).lineTo(x + size * 0.32, y + size * 0.56).stroke();
+  doc.restore();
+}
+
 export interface ShipmentPdfInput {
   trackingCode: string;
   status: string;
@@ -36,10 +58,12 @@ export function generateShipmentPdf(input: ShipmentPdfInput): Promise<Buffer> {
     const brand = input.brandName ?? process.env.BRAND_NAME ?? 'Paquetes Jinotega';
     const balance = (Number(input.totalBaseNio) - Number(input.paidBaseNio)).toFixed(2);
 
-    doc.fillColor('#0B1F3A').fontSize(20).font('Helvetica-Bold').text(brand);
-    doc.moveDown(0.2);
-    doc.fillColor('#5B6B80').fontSize(9).font('Helvetica').text('Comprobante interno de pago. No es factura electronica DGI.');
-    doc.moveDown(1.2);
+    drawCompanyLogo(doc, 48, 42, 48);
+    doc.fillColor('#0B1F3A').fontSize(20).font('Helvetica-Bold').text(brand, 104, 48);
+    doc.fillColor('#5B6B80').fontSize(9).font('Helvetica').text('Comprobante interno de pago. No es factura electronica DGI.', 104, 74, { width: 420 });
+    doc.x = 48;
+    doc.y = 110;
+    doc.moveDown(0.6);
     doc.fillColor('#0B1F3A').fontSize(15).font('Helvetica-Bold').text(title);
     if (!delivered) {
       doc.moveDown(0.3);
