@@ -207,6 +207,12 @@ describe('public tracking and receipt routes', () => {
     expect(pdf.status).toBe(200);
     expect(pdf.headers['content-type']).toContain('application/pdf');
     expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(pdf.headers['content-disposition']).toContain('.pdf');
+    const cached = await prisma.deliveryReceipt.findUniqueOrThrow({ where: { id: fixture.receipt.id } });
+    expect(cached.pdfPath).toMatch(/^receipts\/.+\.pdf$/);
+    const pdfAgain = await request(app).get(`/api/v1/public/receipts/${fixture.receipt.publicToken}/pdf`);
+    expect(pdfAgain.status).toBe(200);
+    expect(pdfAgain.body.subarray(0, 5).toString()).toBe('%PDF-');
     const missing = await request(app).get('/api/v1/public/receipts/00000000000000000000000000000000');
     expect(missing.status).toBe(404);
     expect(missing.body.error).toBe('RECEIPT_NOT_FOUND');

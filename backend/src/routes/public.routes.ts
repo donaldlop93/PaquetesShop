@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import type { AppLocals } from '../app.js';
 import { HttpError, asyncHandler } from '../http/errors.js';
-import { generateShipmentPdf } from '../services/pdf.service.js';
+import { ensureReceiptPdfByToken } from '../services/receipt-pdf.service.js';
 import { publicReceipt, publicTracking } from '../services/public.service.js';
 
 export function createPublicRouter(deps: AppLocals): Router {
@@ -26,30 +26,10 @@ export function createPublicRouter(deps: AppLocals): Router {
   router.get(
     '/receipts/:token/pdf',
     asyncHandler(async (req, res) => {
-      const { receipt } = await publicReceipt(deps.prisma, req.params.token);
-      const first = receipt.shipments[0];
-      const pdf = await generateShipmentPdf({
-        trackingCode: receipt.shipments.map((item) => item.trackingCode).join(', ') || receipt.receiptNumber,
-        status: 'ENTREGADO',
-        modality: first?.modality ?? 'NATIONAL',
-        description: `Comprobante ${receipt.receiptNumber}`,
-        declaredWeightLb: first?.weightLb ?? '0.00',
-        verifiedWeightLb: first?.weightLb ?? null,
-        currency: 'NIO',
-        subtotalOriginal: receipt.shipmentTotalBaseNio ?? '0.00',
-        discountPercent: '0.00',
-        discountAmountNio: '0.00',
-        taxOriginal: '0.00',
-        totalOriginal: receipt.shipmentTotalBaseNio ?? '0.00',
-        totalBaseNio: receipt.shipmentTotalBaseNio ?? '0.00',
-        paidBaseNio: receipt.collectedBaseNio ?? '0.00',
-        createdAt: receipt.issuedAt,
-        receivedByName: receipt.receivedByName,
-        deliveredAt: receipt.deliveredAt,
-      });
+      const { buffer, receiptNumber } = await ensureReceiptPdfByToken(deps.prisma, deps.uploadDir, req.params.token);
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `inline; filename="${receipt.receiptNumber}.pdf"`);
-      res.status(200).send(pdf);
+      res.setHeader('Content-Disposition', `inline; filename="${receiptNumber}.pdf"`);
+      res.status(200).send(buffer);
     }),
   );
 

@@ -16,6 +16,7 @@ import {
 } from '../services/shipment.service.js';
 import { transitionShipmentStatus } from '../services/shipment-status.service.js';
 import { generateShipmentPdf } from '../services/pdf.service.js';
+import { ensureReceiptPdfByToken } from '../services/receipt-pdf.service.js';
 import { batchDeliverShipments } from '../services/batch-deliver.service.js';
 
 const nonNegativeDecimalField = (maxDecimals: number) =>
@@ -239,6 +240,20 @@ export function createShipmentRouter(deps: AppLocals): Router {
       const shipment = await getShipment(deps.prisma, req.params.id);
       assertBranchAccess(req.auth, shipment.branchId);
       const serialized = serializeShipment(shipment);
+      if (shipment.status === 'ENTREGADO') {
+        const receipt = await deps.prisma.deliveryReceipt.findFirst({
+          where: { provisional: false, shipments: { some: { shipmentId: shipment.id } } },
+          orderBy: { issuedAt: 'desc' },
+          select: { publicToken: true },
+        });
+        if (receipt) {
+          const { buffer, receiptNumber } = await ensureReceiptPdfByToken(deps.prisma, deps.uploadDir, receipt.publicToken);
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader('Content-Disposition', `inline; filename="${receiptNumber}.pdf"`);
+          res.status(200).send(buffer);
+          return;
+        }
+      }
       const customer = shipment.customerId
         ? await deps.prisma.customer.findUnique({ where: { id: shipment.customerId }, select: { fullName: true } })
         : null;
