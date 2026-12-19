@@ -3,6 +3,7 @@ import { type Branch, type LoginResponse } from './api';
 import { Icon, type IconName } from './components/Icon';
 import { ROLE_LABELS } from './lib/format';
 import { LoginPage } from './pages';
+import { CashView } from './views/CashView';
 import { ComingSoonView } from './views/ComingSoonView';
 import { CustomersView } from './views/CustomersView';
 import { DashboardView } from './views/DashboardView';
@@ -40,7 +41,7 @@ const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
 };
 
 const COMING_SOON: Record<
-  'deliveries' | 'cash' | 'payments' | 'accounting' | 'settings',
+  'deliveries' | 'payments' | 'accounting' | 'settings',
   { icon: IconName; title: string; description: string; features: string[] }
 > = {
   deliveries: {
@@ -52,17 +53,6 @@ const COMING_SOON: Record<
       'Dos intentos de entrega incluidos',
       'Cobro offline con efectivo o prepago',
       'Cierre de ruta conciliado con caja',
-    ],
-  },
-  cash: {
-    icon: 'cash',
-    title: 'Caja',
-    description: 'Apertura y cierre ciego de caja por sucursal, faltantes y sobrantes pendientes.',
-    features: [
-      'Apertura de sesión con fondo inicial en NIO y USD',
-      'Arqueo ciego: el cajero no ve el esperado',
-      'Faltantes a cuenta por cobrar de empleados',
-      'Sobrantes como pasivo pendiente de revisión',
     ],
   },
   payments: {
@@ -167,7 +157,7 @@ export function App() {
             >
               <Icon name={item.icon} size={19} />
               <span>{item.label}</span>
-              {['deliveries', 'cash', 'payments', 'accounting', 'settings'].includes(item.id) && (
+              {['deliveries', 'payments', 'accounting', 'settings'].includes(item.id) && (
                 <span className="nav-soon">Pronto</span>
               )}
             </button>
@@ -255,7 +245,15 @@ export function App() {
               onUnauthorized={handleUnauthorized}
             />
           )}
-          {view !== 'dashboard' && view !== 'customers' && view !== 'shipments' && (
+          {view === 'cash' && (
+            <CashView
+              token={session.token}
+              branchId={activeBranchId}
+              branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
+              onUnauthorized={handleUnauthorized}
+            />
+          )}
+          {view !== 'dashboard' && view !== 'customers' && view !== 'shipments' && view !== 'cash' && (
             <ComingSoonView {...COMING_SOON[view]} />
           )}
         </main>
