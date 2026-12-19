@@ -498,6 +498,29 @@ function patch<T>(path: string, token: string, payload: unknown): Promise<T> {
   return request<T>(path, { method: 'PATCH', body: JSON.stringify(payload) }, token);
 }
 
+
+export interface DeliveryZone { id: string; branchId: string; name: string; feeNio: string; active: boolean; }
+export interface DeliveryCourier { id: string; userId: string; fullName: string; vehiclePlate: string | null; }
+export interface DeliveryStop {
+  id: string; sequence: number; shipmentId: string; trackingCode: string; outcome: 'PENDING' | 'DELIVERED' | 'FAILED_ATTEMPT';
+  collectionMethod: TenderMethod | 'PREPAID_OR_CREDIT' | null; collectedNio: string; collectedUsd: string; collectedTransferNio: string;
+  transferReference: string | null; settledInCashSession: boolean; receivedByName: string | null; failureReason: string | null;
+  latitude: string | null; longitude: string | null; proofPhotoUrl: string | null; isOfflineSync: boolean; syncConflict: boolean;
+  deliveryZoneId: string | null; deliveryFeeNio: string; deliveryReceipt: { id: string; receiptNumber: string; provisional: boolean; issuedAt: string } | null;
+  shipment: { id: string; trackingCode: string; status: string; currency: string; totalBaseNio: string; paidBaseNio: string; deliveryFeeNio: string; deliveryAttemptCount: number; deliveryAddress: string | null; warehouseReceiptNumber: string | null; customer: { id: string; code: string; fullName: string; phone: string; address: string | null } | null };
+}
+export interface DeliveryRun {
+  id: string; runCode: string; branchId: string; status: 'IN_PROGRESS' | 'SETTLED'; collectionMethod: string | null; vehiclePlate: string | null;
+  collectedCashNio: string; collectedCashUsd: string; collectedTransferNio: string; expectedCashNio: string; courierFeeNio: string; journalEntryId: string | null;
+  settledInCashSession: boolean; settledCashSessionId: string | null; startedAt: string; settledAt: string | null;
+  courier: { id: string; userId: string; fullName: string; vehiclePlate: string | null }; stops: DeliveryStop[];
+}
+export interface CompleteDeliveryStopInput {
+  idempotencyKey: string; outcome: 'DELIVERED' | 'FAILED_ATTEMPT'; collectionMethod?: 'CASH_NIO' | 'CASH_USD' | 'TRANSFER_NIO' | 'PREPAID_OR_CREDIT';
+  collectedNio?: string; collectedUsd?: string; collectedTransferNio?: string; transferReference?: string; receivedByName?: string; failureReason?: string;
+  latitude?: number; longitude?: number; proofPhotoUrl?: string; clientRecordedAt?: string; isOfflineSync?: boolean;
+}
+
 export const api = {
   login(identifier: string, password: string, branchId?: string): Promise<LoginResponse> {
     return post<LoginResponse>('/api/v1/auth/login', null, {
@@ -641,6 +664,33 @@ export const api = {
   ): Promise<{ original: JournalEntry; reversal: JournalEntry }> {
     return post(`/api/v1/journal-entries/${encodeURIComponent(id)}/reverse`, token, input);
   },
+  listDeliveryZones(token: string, branchId: string, includeInactive = false): Promise<{ zones: DeliveryZone[] }> {
+    return request(`/api/v1/delivery-zones?branchId=${encodeURIComponent(branchId)}${includeInactive ? '&includeInactive=true' : ''}`, { method: 'GET' }, token);
+  },
+  createDeliveryZone(token: string, input: { branchId: string; name: string; feeNio: string }): Promise<{ zone: DeliveryZone }> {
+    return post('/api/v1/delivery-zones', token, input);
+  },
+  updateDeliveryZone(token: string, id: string, input: { name?: string; feeNio?: string; active?: boolean }): Promise<{ zone: DeliveryZone }> {
+    return request(`/api/v1/delivery-zones/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(input) }, token);
+  },
+  listDeliveryCouriers(token: string, branchId: string): Promise<{ couriers: DeliveryCourier[] }> {
+    return request(`/api/v1/delivery-runs/couriers?branchId=${encodeURIComponent(branchId)}`, { method: 'GET' }, token);
+  },
+  listDeliveryRuns(token: string, query: { branchId?: string; status?: string } = {}): Promise<{ runs: DeliveryRun[] }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/delivery-runs${suffix}`, { method: 'GET' }, token);
+  },
+  createDeliveryRun(token: string, input: { branchId: string; courierId: string; vehiclePlate?: string; stops: Array<{ shipmentId: string; deliveryZoneId?: string | null }> }): Promise<{ run: DeliveryRun }> {
+    return post('/api/v1/delivery-runs', token, input);
+  },
+  completeDeliveryStop(token: string, stopId: string, input: CompleteDeliveryStopInput): Promise<{ stop: DeliveryStop; replayed: boolean }> {
+    return request(`/api/v1/delivery-stops/${encodeURIComponent(stopId)}/complete`, { method: 'PATCH', body: JSON.stringify(input) }, token);
+  },
+  settleDeliveryRun(token: string, id: string, input: { cashSessionId: string; courierFeeNio?: string }): Promise<{ run: DeliveryRun; journalEntryId: string | null; replayed: boolean }> {
+    return post(`/api/v1/delivery-runs/${encodeURIComponent(id)}/settle`, token, input);
+  },
 };
 
-export const login = api.login;
+export const login = api.login;

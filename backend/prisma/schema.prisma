@@ -582,6 +582,7 @@ model DeliveryReceipt {
   updatedAt     DateTime                  @updatedAt
 
   shipments     DeliveryReceiptShipment[]
+  stop          DeliveryStop?           @relation("StopReceipt")
 
   @@index([branchId])
   @@index([customerId])
@@ -610,6 +611,8 @@ model DeliveryRun {
   collectedTransferNio  Decimal               @default(0) @db.Decimal(14, 2)
   transferReference     String?
   settledInCashSession  Boolean               @default(false)
+  settledCashSessionId  String?
+  settledCashSession    CashRegisterSession?  @relation("SettledDeliveryRuns", fields: [settledCashSessionId], references: [id])
   expectedCashNio       Decimal               @default(0) @db.Decimal(14, 2)
   collectedCashNio      Decimal               @default(0) @db.Decimal(14, 2)
   collectedCashUsd      Decimal               @default(0) @db.Decimal(14, 2)
@@ -629,6 +632,9 @@ model DeliveryRun {
 model DeliveryStop {
   id                    String                @id @default(cuid())
   idempotencyKey        String                @unique
+  completionIdempotencyKey String?             @unique
+  deliveryReceiptId     String?               @unique
+  deliveryReceipt       DeliveryReceipt?      @relation("StopReceipt", fields: [deliveryReceiptId], references: [id])
   deliveryRunId         String
   deliveryRun           DeliveryRun           @relation(fields: [deliveryRunId], references: [id])
   shipmentId            String
@@ -823,6 +829,7 @@ model CashRegisterSession {
   expenses         BusinessExpense[]
   cashOverages     CashOverage[]
   employeeReceivables EmployeeReceivable[]
+  deliveryRuns     DeliveryRun[]     @relation("SettledDeliveryRuns")
 
   @@index([branchId, status])
   @@index([cashierUserId])

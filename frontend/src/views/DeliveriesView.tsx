@@ -1,0 +1,503 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  api,
+  ApiError,
+  type DeliveryCourier,
+  type DeliveryRun,
+  type DeliveryStop,
+  type DeliveryZone,
+  type Shipment,
+} from '../api';
+import { Icon } from '../components/Icon';
+import { Modal } from '../components/Modal';
+import { describeError, formatDateTime, formatMoney } from '../lib/format';
+
+interface DeliveriesViewProps {
+  token: string;
+  role: string;
+  branchId: string;
+  onUnauthorized: () => void;
+}
+
+function describeErrorMessage(err: unknown) { return describeError(err, {}, 'No se pudo completar la operaci?n.'); }
+
+function stopBadge(outcome: string) {
+  if (outcome === 'DELIVERED') return 'success';
+  if (outcome === 'FAILED_ATTEMPT') return 'warning';
+  return 'neutral';
+}
+
+export function DeliveriesView({ token, role, branchId, onUnauthorized }: DeliveriesViewProps) {
+  const isRepartidor = role === 'REPARTIDOR';
+  const isAdmin = role === 'ADMIN';
+  const canDispatch = ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA'].includes(role);
+  const canSettle = ['ADMIN', 'CAJERO'].includes(role);
+  const [tab, setTab] = useState<'routes' | 'zones'>('routes');
+  const [runs, setRuns] = useState<DeliveryRun[]>([]);
+  const [zones, setZones] = useState<DeliveryZone[]>([]);
+  const [couriers, setCouriers] = useState<DeliveryCourier[]>([]);
+  const [eligible, setEligible] = useState<Shipment[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [selectedRunId, setSelectedRunId] = useState('');
+  const [completeStop, setCompleteStop] = useState<DeliveryStop | null>(null);
+  const [settleRun, setSettleRun] = useState<DeliveryRun | null>(null);
+
+  const handleError = useCallback((err: unknown) => {
+    if (err instanceof ApiError && err.status === 401) {
+      onUnauthorized();
+      return;
+    }
+    setError(describeErrorMessage(err));
+  }, [onUnauthorized]);
+
+  const reload = useCallback(async () => {
+    if (!branchId) return;
+    setLoading(true);
+    setError('');
+    try {
+      const [runRes, zoneRes] = await Promise.all([
+        api.listDeliveryRuns(token, { branchId }),
+        api.listDeliveryZones(token, branchId, isAdmin),
+      ]);
+      setRuns(runRes.runs);
+      setZones(zoneRes.zones);
+    } catch (err) {
+      handleError(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [branchId, token, isAdmin, handleError]);
+
+  useEffect(() => {
+    setSelectedRunId('');
+    void reload();
+  }, [reload]);
+
+  useEffect(() => {
+    if (!branchId || !canDispatch) return;
+    Promise.all([api.listDeliveryCouriers(token, branchId), api.listShipments(token, { branchId, status: 'EN_BODEGA_JINOTEGA', limit: 100 })])
+      .then(([courierRes, shipmentRes]) => {
+        setCouriers(courierRes.couriers);
+        setEligible(shipmentRes.shipments.filter((shipment) => shipment.customerId));
+      })
+      .catch(handleError);
+  }, [branchId, token, canDispatch, handleError]);
+
+  const selectedRun = runs.find((run) => run.id === selectedRunId) ?? null;
+  const pendingRun = (run: DeliveryRun) => run.stops.some((stop) => stop.outcome === 'PENDING' || stop.syncConflict);
+
+  return (
+    <div className="view-stack">
+      <header className="view-header">
+        <div>
+          <p className="eyebrow">Motomandados</p>
+          <h1>Entregas</h1>
+          <p className="muted">Rutas, intentos, comprobantes y liquidación de cobros en calle.</p>
+        </div>
+        <div className="view-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => void reload()} disabled={loading}>
+            <Icon name="refresh" size={16} /> Actualizar
+          </button>
+          {canDispatch && tab === 'routes' && (
+            <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
+              <Icon name="plus" size={16} /> Nueva ruta
+            </button>
+          )}
+        </div>
+      </header>
+
+      {!isRepartidor && (
+        <div className="tabs" role="tablist">
+          <button type="button" className={`tab ${tab === 'routes' ? 'active' : ''}`} onClick={() => setTab('routes')}>Rutas</button>
+          <button type="button" className={`tab ${tab === 'zones' ? 'active' : ''}`} onClick={() => setTab('zones')}>Zonas de entrega</button>
+        </div>
+      )}
+
+      {error && <div className="alert alert-error">{error}</div>}
+      {notice && <div className="alert alert-success">{notice}</div>}
+
+      {tab === 'routes' && (
+        <div className="delivery-layout">
+          <section className="panel">
+            <header className="panel-header">
+              <h2>{isRepartidor ? 'Mis rutas' : 'Rutas de la sucursal'}</h2>
+              <span className="muted">{runs.length} rutas</span>
+            </header>
+            {runs.length === 0 ? (
+              <p className="empty-state">{loading ? 'Cargando rutas…' : 'No hay rutas registradas.'}</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr><th>Código</th><th>Repartidor</th><th>Estado</th><th>Paradas</th><th>Efectivo</th><th>Inicio</th></tr>
+                  </thead>
+                  <tbody>
+                    {runs.map((run) => (
+                      <tr key={run.id} className={run.id === selectedRunId ? 'row-selected' : ''} onClick={() => setSelectedRunId(run.id)}>
+                        <td><strong>{run.runCode}</strong></td>
+                        <td>{run.courier.fullName}</td>
+                        <td>__BADGE__</td>
+                        <td>{run.stops.filter((stop) => stop.outcome === 'DELIVERED').length}/{run.stops.length}</td>
+                        <td>{formatMoney(run.collectedCashNio, 'NIO')}</td>
+                        <td>{formatDateTime(run.startedAt)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {selectedRun && (
+            <section className="panel">
+              <header className="panel-header">
+                <div>
+                  <h2>{selectedRun.runCode}</h2>
+                  <p className="muted">{selectedRun.courier.fullName} · {formatDateTime(selectedRun.startedAt)}</p>
+                </div>
+                <div className="row-actions">
+                  __BADGE__
+                  {canSettle && selectedRun.status === 'IN_PROGRESS' && !pendingRun(selectedRun) && (
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => setSettleRun(selectedRun)}>Liquidar ruta</button>
+                  )}
+                </div>
+              </header>
+              {selectedRun.status === 'SETTLED' && (
+                <div className="alert alert-success">
+                  Liquidada en caja: efectivo {formatMoney(selectedRun.collectedCashNio, 'NIO')} + US$ {selectedRun.collectedCashUsd} · comisión {formatMoney(selectedRun.courierFeeNio, 'NIO')}
+                </div>
+              )}
+              <div className="delivery-stops">
+                {selectedRun.stops.map((stop) => (
+                  <article key={stop.id} className="delivery-stop-card">
+                    <div className="delivery-stop-top">
+                      <div>
+                        <strong>#{stop.sequence} · {stop.trackingCode}</strong>
+                        <p className="muted">{stop.shipment.customer?.fullName ?? 'Sin cliente'} · {stop.shipment.deliveryAddress || stop.shipment.customer?.address || 'Sin dirección'}</p>
+                      </div>
+                      __BADGE__
+                    </div>
+                    <div className="delivery-stop-meta">
+                      <span>Saldo guía: {formatMoney(stop.shipment.totalBaseNio, 'NIO')}</span>
+                      <span>Entrega domicilio: {formatMoney(stop.deliveryFeeNio, 'NIO')}</span>
+                      <span>Intentos: {stop.shipment.deliveryAttemptCount}</span>
+                      {stop.deliveryReceipt && <span>Recibo: <strong>{stop.deliveryReceipt.receiptNumber}</strong></span>}
+                    </div>
+                    {stop.outcome === 'DELIVERED' && (
+                      <p className="muted">
+                        Cobro: {stop.collectionMethod} · NIO {stop.collectedNio} · USD {stop.collectedUsd} · Transf. {stop.collectedTransferNio}
+                        {stop.receivedByName ? ` · Recibió ${stop.receivedByName}` : ''}
+                      </p>
+                    )}
+                    {stop.outcome === 'FAILED_ATTEMPT' && <p className="muted">Motivo: {stop.failureReason}</p>}
+                    {stop.outcome === 'PENDING' && ['ADMIN', 'REPARTIDOR'].includes(role) && selectedRun.status === 'IN_PROGRESS' && (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCompleteStop(stop)}>
+                        Registrar resultado
+                      </button>
+                    )}
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {tab === 'zones' && (
+        <ZonesPanel token={token} branchId={branchId} zones={zones} canEdit={isAdmin} onSaved={() => void reload()} onError={handleError} />
+      )}
+
+      {createOpen && (
+        <CreateRunModal
+          token={token}
+          branchId={branchId}
+          couriers={couriers}
+          shipments={eligible}
+          zones={zones.filter((zone) => zone.active)}
+          onClose={() => setCreateOpen(false)}
+          onCreated={async (run) => {
+            setCreateOpen(false);
+            setNotice(`Ruta ${run.runCode} despachada con ${run.stops.length} parada(s).`);
+            await reload();
+            setSelectedRunId(run.id);
+          }}
+          onError={handleError}
+        />
+      )}
+
+      {completeStop && (
+        <CompleteStopModal
+          token={token}
+          stop={completeStop}
+          onClose={() => setCompleteStop(null)}
+          onDone={async (message) => {
+            setCompleteStop(null);
+            setNotice(message);
+            await reload();
+          }}
+          onError={handleError}
+        />
+      )}
+
+      {settleRun && (
+        <SettleRunModal
+          token={token}
+          branchId={branchId}
+          run={settleRun}
+          onClose={() => setSettleRun(null)}
+          onDone={async () => {
+            setSettleRun(null);
+            setNotice('Ruta liquidada y asiento contable generado.');
+            await reload();
+          }}
+          onError={handleError}
+        />
+      )}
+    </div>
+  );
+}
+
+function CreateRunModal({
+  token,
+  branchId,
+  couriers,
+  shipments,
+  zones,
+  onClose,
+  onCreated,
+  onError,
+}: {
+  token: string;
+  branchId: string;
+  couriers: DeliveryCourier[];
+  shipments: Shipment[];
+  zones: DeliveryZone[];
+  onClose: () => void;
+  onCreated: (run: DeliveryRun) => void;
+  onError: (err: unknown) => void;
+}) {
+  const [courierId, setCourierId] = useState(couriers[0]?.id ?? '');
+  const [vehiclePlate, setVehiclePlate] = useState('');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [zoneId, setZoneId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [localError, setLocalError] = useState('');
+
+  const toggle = (id: string) => setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+  const submit = async () => {
+    if (!courierId || !selected.length) {
+      setLocalError('Selecciona un repartidor y al menos una guía.');
+      return;
+    }
+    setSaving(true);
+    setLocalError('');
+    try {
+      const { run } = await api.createDeliveryRun(token, {
+        branchId,
+        courierId,
+        ...(vehiclePlate.trim() ? { vehiclePlate: vehiclePlate.trim() } : {}),
+        stops: selected.map((shipmentId) => ({ shipmentId, ...(zoneId ? { deliveryZoneId: zoneId } : {}) })),
+      });
+      onCreated(run);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onError(err);
+      else setLocalError(describeErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title="Nueva ruta de motomandado" onClose={onClose} footer={<><button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button><button type="button" className="btn btn-primary" disabled={saving} onClick={() => void submit()}>{saving ? 'Despachando…' : 'Despachar ruta'}</button></>}>
+      {localError && <div className="alert alert-error">{localError}</div>}
+      <div className="form-grid">
+        <label className="field"><span>Repartidor</span>
+          <select value={courierId} onChange={(event) => setCourierId(event.target.value)}>
+            <option value="">Seleccionar…</option>
+            {couriers.map((courier) => <option key={courier.id} value={courier.id}>{courier.fullName}{courier.vehiclePlate ? ` · ${courier.vehiclePlate}` : ''}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Placa vehículo (opcional)</span><input value={vehiclePlate} onChange={(event) => setVehiclePlate(event.target.value)} maxLength={20} /></label>
+        <label className="field"><span>Zona de entrega para las paradas</span>
+          <select value={zoneId} onChange={(event) => setZoneId(event.target.value)}>
+            <option value="">Sin tarifa de domicilio (retiro en oficina)</option>
+            {zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name} · {formatMoney(zone.feeNio, 'NIO')}</option>)}
+          </select>
+          <small className="muted">La tarifa por parada cubre 2 intentos. Tras el segundo fallo se requiere nueva tarifa.</small>
+        </label>
+      </div>
+      <div className="field"><span>Guías en bodega Jinotega ({shipments.length})</span>
+        {shipments.length === 0 ? <p className="muted">No hay guías elegibles en EN_BODEGA_JINOTEGA.</p> : (
+          <div className="checkbox-list">
+            {shipments.map((shipment) => (
+              <label key={shipment.id} className="checkbox-row">
+                <input type="checkbox" checked={selected.includes(shipment.id)} onChange={() => toggle(shipment.id)} />
+                <span><strong>{shipment.trackingCode}</strong> · {shipment.customerId ?? 'Cliente'} · {formatMoney(shipment.totalBaseNio, 'NIO')}</span>
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function CompleteStopModal({ token, stop, onClose, onDone, onError }: { token: string; stop: DeliveryStop; onClose: () => void; onDone: (message: string) => void; onError: (err: unknown) => void }) {
+  const [outcome, setOutcome] = useState<'DELIVERED' | 'FAILED_ATTEMPT'>('DELIVERED');
+  const [method, setMethod] = useState<'CASH_NIO' | 'CASH_USD' | 'TRANSFER_NIO' | 'PREPAID_OR_CREDIT'>('CASH_NIO');
+  const [collected, setCollected] = useState(stop.shipment.totalBaseNio);
+  const [receivedByName, setReceivedByName] = useState('');
+  const [failureReason, setFailureReason] = useState('');
+  const [proofPhotoUrl, setProofPhotoUrl] = useState('/api/v1/uploads/pod.jpg');
+  const [offline, setOffline] = useState(false);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [localError, setLocalError] = useState('');
+
+  const useMyLocation = () => {
+    if (!navigator.geolocation) { setLocalError('Este dispositivo no soporta GPS.'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (position) => setCoords({ lat: position.coords.latitude, lng: position.coords.longitude }),
+      () => setLocalError('No se pudo obtener GPS. Activa la ubicación e intenta de nuevo.'),
+      { enableHighAccuracy: true, timeout: 15000 },
+    );
+  };
+
+  const submit = async () => {
+    if (!coords) { setLocalError('Captura tu ubicación GPS antes de registrar la parada.'); return; }
+    setSaving(true); setLocalError('');
+    try {
+      const key = crypto.randomUUID();
+      const base = {
+        idempotencyKey: key, outcome, latitude: coords.lat, longitude: coords.lng, proofPhotoUrl: proofPhotoUrl.trim(),
+        clientRecordedAt: new Date().toISOString(), isOfflineSync: offline,
+      };
+      const payload = outcome === 'DELIVERED'
+        ? {
+            ...base,
+            collectionMethod: method,
+            receivedByName: receivedByName.trim(),
+            ...(method === 'CASH_NIO' ? { collectedNio: collected } : {}),
+            ...(method === 'CASH_USD' ? { collectedUsd: collected } : {}),
+            ...(method === 'TRANSFER_NIO' ? { collectedTransferNio: collected, transferReference: receivedByName.trim() } : {}),
+          }
+        : { ...base, failureReason: failureReason.trim() };
+      const result = await api.completeDeliveryStop(token, stop.id, payload as never);
+      onDone(result.stop.deliveryReceipt ? `Entrega registrada. Comprobante ${result.stop.deliveryReceipt.receiptNumber}` : 'Intento fallido registrado; la guía volvió a bodega.');
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onError(err);
+      else if (err instanceof ApiError && err.code === 'SYNC_CONFLICT') setLocalError('Conflicto de sincronización: la guía ya fue anulada, entregada o cobrada. Se preservó la evidencia para revisión del ADMIN.');
+      else setLocalError(describeErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title={`Parada #${stop.sequence} · ${stop.trackingCode}`} onClose={onClose} footer={<><button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button><button type="button" className="btn btn-primary" disabled={saving} onClick={() => void submit()}>{saving ? 'Registrando…' : 'Registrar parada'}</button></>}>
+      {localError && <div className="alert alert-error">{localError}</div>}
+      <div className="form-grid">
+        <label className="field"><span>Resultado</span>
+          <select value={outcome} onChange={(event) => setOutcome(event.target.value as typeof outcome)}>
+            <option value="DELIVERED">Entregado</option>
+            <option value="FAILED_ATTEMPT">Intento fallido</option>
+          </select>
+        </label>
+        {outcome === 'DELIVERED' ? (
+          <>
+            <label className="field"><span>Método de cobro</span>
+              <select value={method} onChange={(event) => { const next = event.target.value as typeof method; setMethod(next); if (next === 'PREPAID_OR_CREDIT') setCollected('0.00'); else setCollected(stop.shipment.totalBaseNio); }}>
+                <option value="CASH_NIO">Efectivo Córdobas</option>
+                <option value="CASH_USD">Efectivo Dólares</option>
+                <option value="TRANSFER_NIO" disabled={offline}>Transferencia NIO (requiere conexión)</option>
+                <option value="PREPAID_OR_CREDIT">Prepagado / Crédito autorizado</option>
+              </select>
+            </label>
+            {method !== 'PREPAID_OR_CREDIT' && (
+              <label className="field"><span>Monto cobrado ({method === 'CASH_USD' ? 'USD' : 'NIO'})</span><input value={collected} onChange={(event) => setCollected(event.target.value)} inputMode="decimal" /></label>
+            )}
+            <label className="field"><span>{method === 'TRANSFER_NIO' ? 'Nombre del receptor' : 'Nombre de quien recibe'}</span><input value={receivedByName} onChange={(event) => setReceivedByName(event.target.value)} maxLength={120} /></label>
+            {method === 'TRANSFER_NIO' && <p className="muted">La referencia bancaria se registra en el nombre de quien recibe para esta parada.</p>}
+          </>
+        ) : (
+          <label className="field"><span>Motivo del intento fallido</span><input value={failureReason} onChange={(event) => setFailureReason(event.target.value)} maxLength={300} placeholder="Cliente ausente, dirección no encontrada…" /></label>
+        )}
+        <label className="field"><span>URL de foto POD</span><input value={proofPhotoUrl} onChange={(event) => setProofPhotoUrl(event.target.value)} /></label>
+        <label className="checkbox-row"><input type="checkbox" checked={offline} onChange={(event) => { setOffline(event.target.checked); if (event.target.checked) setMethod('CASH_NIO'); }} /><span>Registro sin conexión (solo efectivo o prepagado/crédito)</span></label>
+      </div>
+      <div className="row-actions">
+        <button type="button" className="btn btn-secondary btn-sm" onClick={useMyLocation}>Capturar GPS</button>
+        <span className="muted">{coords ? `GPS: ${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}` : 'Sin ubicación GPS'}</span>
+      </div>
+    </Modal>
+  );
+}
+
+function SettleRunModal({ token, branchId, run, onClose, onDone, onError }: { token: string; branchId: string; run: DeliveryRun; onClose: () => void; onDone: () => void; onError: (err: unknown) => void }) {
+  const [fee, setFee] = useState('0.00');
+  const [saving, setSaving] = useState(false);
+  const [localError, setLocalError] = useState('');
+  const submit = async () => {
+    setSaving(true); setLocalError('');
+    try {
+      const sessionRes = await api.getCurrentCashSession(token, branchId);
+      if (!sessionRes.session) { setLocalError('No hay una sesión de caja abierta para esta sucursal. Abre caja antes de liquidar la ruta.'); return; }
+      await api.settleDeliveryRun(token, run.id, { cashSessionId: sessionRes.session.id, courierFeeNio: fee });
+      onDone();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onError(err);
+      else setLocalError(describeErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal title={`Liquidar ruta ${run.runCode}`} onClose={onClose} footer={<><button type="button" className="btn btn-secondary" onClick={onClose}>Cancelar</button><button type="button" className="btn btn-primary" disabled={saving} onClick={() => void submit()}>{saving ? 'Liquidando…' : 'Liquidar'}</button></>}>
+      {localError && <div className="alert alert-error">{localError}</div>}
+      <p className="muted">Efectivo a ingresar: {formatMoney(run.collectedCashNio, 'NIO')} + US$ {run.collectedCashUsd}. Transferencias: {formatMoney(run.collectedTransferNio, 'NIO')}.</p>
+      <label className="field"><span>Comisión del repartidor (NIO)</span><input value={fee} onChange={(event) => setFee(event.target.value)} inputMode="decimal" /></label>
+    </Modal>
+  );
+}
+
+function ZonesPanel({ token, branchId, zones, canEdit, onSaved, onError }: { token: string; branchId: string; zones: DeliveryZone[]; canEdit: boolean; onSaved: () => void; onError: (err: unknown) => void }) {
+  const [name, setName] = useState('');
+  const [feeNio, setFeeNio] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [localError, setLocalError] = useState('');
+  const create = async () => {
+    setSaving(true); setLocalError('');
+    try {
+      await api.createDeliveryZone(token, { branchId, name: name.trim(), feeNio });
+      setName(''); setFeeNio(''); onSaved();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onError(err);
+      else setLocalError(describeErrorMessage(err));
+    } finally { setSaving(false); }
+  };
+  const toggle = async (zone: DeliveryZone) => {
+    try { await api.updateDeliveryZone(token, zone.id, { active: !zone.active }); onSaved(); }
+    catch (err) { if (err instanceof ApiError && err.status === 401) onError(err); else setLocalError(describeErrorMessage(err)); }
+  };
+  return (
+    <section className="panel">
+      <header className="panel-header"><h2>Zonas de entrega</h2><span className="muted">{zones.length} zonas</span></header>
+      {localError && <div className="alert alert-error">{localError}</div>}
+      {canEdit && (
+        <div className="inline-form">
+          <label className="field"><span>Nombre</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} placeholder="Zona centro" /></label>
+          <label className="field"><span>Tarifa (NIO)</span><input value={feeNio} onChange={(event) => setFeeNio(event.target.value)} inputMode="decimal" placeholder="50.00" /></label>
+          <button type="button" className="btn btn-primary" disabled={saving || !name.trim() || !feeNio.trim()} onClick={() => void create()}>Agregar zona</button>
+        </div>
+      )}
+      {zones.length === 0 ? <p className="empty-state">Sin zonas configuradas.</p> : (
+        <div className="table-wrap"><table className="data-table"><thead><tr><th>Nombre</th><th>Tarifa</th><th>Estado</th><th /></tr></thead>
+          <tbody>{zones.map((zone) => <tr key={zone.id}><td>{zone.name}</td><td>{formatMoney(zone.feeNio, 'NIO')}</td><td>__BADGE__</td><td>{canEdit && <button type="button" className="btn btn-secondary btn-sm" onClick={() => void toggle(zone)}>{zone.active ? 'Desactivar' : 'Activar'}</button>}</td></tr>)}</tbody>
+        </table></div>
+      )}
+    </section>
+  );
+}

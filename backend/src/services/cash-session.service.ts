@@ -136,6 +136,14 @@ async function computeExpectedCash(
     if (expense.paymentAcctCode === '1101.01' && expense.currency === 'NIO') nio = nio.minus(expense.amountOriginal);
     if (expense.paymentAcctCode === '1101.02' && expense.currency === 'USD') usd = usd.minus(expense.amountOriginal);
   }
+  const routeRuns = await tx.deliveryRun.findMany({
+    where: { settledCashSessionId: session.id, status: 'SETTLED' },
+    select: { collectedCashNio: true, collectedCashUsd: true, courierFeeNio: true },
+  });
+  for (const run of routeRuns) {
+    nio = nio.plus(run.collectedCashNio).minus(run.courierFeeNio);
+    usd = usd.plus(run.collectedCashUsd);
+  }
   if (nio.lt(0) || usd.lt(0)) throw new HttpError(422, 'INVALID_CASH_BALANCE');
   return { nio: roundHalfUp(nio), usd: roundHalfUp(usd) };
 }

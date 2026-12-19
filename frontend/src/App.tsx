@@ -7,6 +7,7 @@ import { AccountingView } from './views/AccountingView';
 import { CashView } from './views/CashView';
 import { ComingSoonView } from './views/ComingSoonView';
 import { CustomersView } from './views/CustomersView';
+import { DeliveriesView } from './views/DeliveriesView';
 import { DashboardView } from './views/DashboardView';
 import { PaymentsView } from './views/PaymentsView';
 import { ShipmentsView } from './views/ShipmentsView';
@@ -24,7 +25,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'dashboard', label: 'Panel', icon: 'dashboard', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'] },
   { id: 'customers', label: 'Clientes', icon: 'users', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'] },
   { id: 'shipments', label: 'Guías', icon: 'package', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'CONTADOR'] },
-  { id: 'deliveries', label: 'Entregas', icon: 'truck', roles: ['REPARTIDOR'] },
+  { id: 'deliveries', label: 'Entregas', icon: 'truck', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'REPARTIDOR'] },
   { id: 'cash', label: 'Caja', icon: 'cash', roles: ['ADMIN', 'CAJERO'] },
   { id: 'payments', label: 'Pagos', icon: 'receipt', roles: ['ADMIN', 'CAJERO'] },
   { id: 'accounting', label: 'Contabilidad', icon: 'chart', roles: ['ADMIN', 'CONTADOR'] },
@@ -34,50 +35,26 @@ const NAV_ITEMS: NavItem[] = [
 const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   dashboard: { title: 'Panel', subtitle: 'Resumen operativo de la sucursal' },
   customers: { title: 'Clientes', subtitle: 'Cartera global y datos de contacto' },
-  shipments: { title: 'Guías', subtitle: 'Registro y seguimiento de paquetes' },
+  shipments: { title: 'Gu?as', subtitle: 'Registro y seguimiento de paquetes' },
   deliveries: { title: 'Entregas', subtitle: 'Rutas, entregas y cobros en calle' },
   cash: { title: 'Caja', subtitle: 'Sesiones, arqueo ciego y gastos' },
-  payments: { title: 'Pagos', subtitle: 'Cobros mixtos, crédito y recibos' },
+  payments: { title: 'Pagos', subtitle: 'Cobros mixtos, cr?dito y recibos' },
   accounting: { title: 'Contabilidad', subtitle: 'Asientos, tasas y reportes' },
-  settings: { title: 'Configuración', subtitle: 'Sucursales, usuarios y reglas' },
+  settings: { title: 'Configuraci?n', subtitle: 'Sucursales, usuarios y reglas' },
 };
 
-const COMING_SOON: Record<
-  'deliveries' | 'accounting' | 'settings',
-  { icon: IconName; title: string; description: string; features: string[] }
-> = {
-  deliveries: {
-    icon: 'truck',
-    title: 'Entregas',
-    description: 'Ruta de reparto por sucursal con cobro en calle, intentos y sincronización offline.',
-    features: [
-      'Rutas asignadas en orden de parada',
-      'Dos intentos de entrega incluidos',
-      'Cobro offline con efectivo o prepago',
-      'Cierre de ruta conciliado con caja',
-    ],
-  },
+const COMING_SOON: Record<'accounting' | 'settings', { icon: IconName; title: string; description: string; features: string[] }> = {
   accounting: {
     icon: 'chart',
     title: 'Contabilidad',
     description: 'Asientos inmutables, tasas de cambio Soft-Guard y reportes financieros.',
-    features: [
-      'Registro y reversión de asientos manuales',
-      'Tasa oficial BCN con alerta de tasa desactualizada',
-      'Períodos cerrados bloqueados por base de datos',
-      'Balance de comprobación por sucursal',
-    ],
+    features: ['Registro y reversi?n de asientos manuales', 'Tasa oficial BCN con alerta', 'Per?odos cerrados bloqueados', 'Balance de comprobaci?n'],
   },
   settings: {
     icon: 'settings',
-    title: 'Configuración',
-    description: 'Administración de sucursales, usuarios, tarifas y reglas de descuento.',
-    features: [
-      'Sucursales con geocerca y coordenadas',
-      'Usuarios y roles con acceso por sucursal',
-      'Tarifas y reglas de descuento',
-      'Catálogo de cuentas NIIF',
-    ],
+    title: 'Configuraci?n',
+    description: 'Administraci?n de sucursales, usuarios, tarifas y reglas de descuento.',
+    features: ['Sucursales con geocerca', 'Usuarios y roles', 'Tarifas y descuentos', 'Cat?logo NIIF'],
   },
 };
 
@@ -254,6 +231,9 @@ export function App() {
               onNavigateCash={() => navigate('cash')}
             />
           )}
+          {view === 'deliveries' && ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'REPARTIDOR'].includes(session.user.role) && (
+            <DeliveriesView token={session.token} role={session.user.role} branchId={activeBranchId} onUnauthorized={handleUnauthorized} />
+          )}
           {view === 'accounting' && (session.user.role === 'ADMIN' || session.user.role === 'CONTADOR') && (
             <AccountingView
               token={session.token}
@@ -262,7 +242,7 @@ export function App() {
               onUnauthorized={handleUnauthorized}
             />
           )}
-          {(view === 'deliveries' || view === 'settings') && <ComingSoonView {...COMING_SOON[view]} />}
+          {view === 'settings' && <ComingSoonView {...COMING_SOON.settings} />}
         </main>
       </div>
     </div>

@@ -412,8 +412,9 @@ export async function listShipments(
       { cargotrackRef: { contains: term, mode: 'insensitive' } },
       { warehouseReceipt: { number: { contains: term, mode: 'insensitive' } } },
       { customer: { fullName: { contains: term, mode: 'insensitive' } } },
-      { customer: { phone: { contains: term.replace(/\D+/g, '') } } },
     ];
+    const phoneTerm = term.replace(/\D+/g, '');
+    if (phoneTerm.length >= 3) where.OR.push({ customer: { phone: { contains: phoneTerm } } });
   }
   const skip = (input.page - 1) * input.limit;
   const [shipments, total] = await Promise.all([
