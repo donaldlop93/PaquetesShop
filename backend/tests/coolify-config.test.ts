@@ -58,6 +58,19 @@ describe('Coolify lab deployment contract', () => {
     expect(caddy).not.toMatch(/^\s*tls\s/m);
   });
 
+  it('uses IPv4 loopback in healthchecks so Alpine wget does not fail on ::1', () => {
+    const compose = read(composePath);
+    const tests = [...compose.matchAll(/^\s+test: \[.*$/gm)].map((match) => match[0]);
+    const httpTests = tests.filter((line) => line.includes('wget') || line.includes('fetch'));
+
+    expect(tests).toHaveLength(4);
+    expect(httpTests).toHaveLength(3);
+    for (const line of httpTests) {
+      expect(line).toContain('127.0.0.1');
+      expect(line).not.toContain('http://localhost');
+    }
+  });
+
   it('ships a safe environment template with no real secrets', () => {
     expect(existsSync(resolve(root, envExamplePath))).toBe(true);
     const env = read(envExamplePath);
