@@ -203,6 +203,10 @@ describe('public tracking and receipt routes', () => {
     expect(raw).not.toContain('RUTA-INTERNA-001');
     expect(raw).not.toContain('stop-internal-id');
     expect(raw).not.toContain(fixture.customer.id);
+    const pdf = await request(app).get(`/api/v1/public/receipts/${fixture.receipt.publicToken}/pdf`);
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers['content-type']).toContain('application/pdf');
+    expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
     const missing = await request(app).get('/api/v1/public/receipts/00000000000000000000000000000000');
     expect(missing.status).toBe(404);
     expect(missing.body.error).toBe('RECEIPT_NOT_FOUND');

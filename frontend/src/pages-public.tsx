@@ -190,6 +190,11 @@ export function PublicReceiptPage({ token }: { token: string }) {
                   <><dt>Entregado</dt><dd>{formatDateTime(receipt.deliveredAt)}</dd></>
                 )}
               </dl>
+              <div className="public-receipt-actions">
+                <a className="btn btn-primary" href={`/api/v1/public/receipts/${encodeURIComponent(token)}/pdf`} target="_blank" rel="noreferrer">
+                  Descargar PDF
+                </a>
+              </div>
               <p className="muted">Comprobante interno de pago. No es factura electrónica DGI.</p>
             </>
           )}

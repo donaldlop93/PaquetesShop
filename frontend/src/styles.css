@@ -2809,3 +2809,4 @@ a {
   .pj-float-wa { padding: 8px; }
   .pj-hero-actions .pj-btn { width: 100%; box-sizing: border-box; }
 }
+.public-receipt-actions { margin: 16px 0; display: flex; gap: 10px; }
