@@ -855,6 +855,114 @@ export interface CompleteErrandInput {
   completionNotes?: string;
 }
 
+export interface ReportQuery {
+  branchId?: string;
+  from?: string;
+  to?: string;
+  asOf?: string;
+}
+export interface ReportAccountRow {
+  code: string;
+  name: string;
+  type: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE';
+  debit: string;
+  credit: string;
+  balance: string;
+}
+export interface TrialBalanceReport {
+  from: string | null;
+  to: string;
+  rows: ReportAccountRow[];
+  totals: { debit: string; credit: string };
+}
+export interface IncomeStatementReport {
+  from: string;
+  to: string;
+  revenue: ReportAccountRow[];
+  expenses: ReportAccountRow[];
+  totals: { revenueNio: string; expenseNio: string; netNio: string; marginPct: string };
+}
+export interface BalanceSheetReport {
+  asOf: string;
+  assets: ReportAccountRow[];
+  liabilities: ReportAccountRow[];
+  equity: ReportAccountRow[];
+  totals: {
+    assetsNio: string;
+    liabilitiesNio: string;
+    equityNio: string;
+    resultNio: string;
+    liabilitiesAndEquityNio: string;
+    balanced: boolean;
+  };
+}
+export interface AgingTotals {
+  CURRENT: string;
+  DAYS_1_30: string;
+  DAYS_31_60: string;
+  DAYS_61_90: string;
+  DAYS_OVER_90: string;
+  total: string;
+}
+export interface ArAgingRow {
+  id: string;
+  customerId: string;
+  customerCode: string;
+  customerName: string;
+  shipmentTrackingCode: string | null;
+  description: string | null;
+  dueDate: string | null;
+  daysOverdue: number;
+  bucket: string;
+  balanceNio: string;
+  status: string;
+}
+export interface ApAgingRow {
+  id: string;
+  supplierName: string;
+  invoiceNumber: string;
+  currency: string;
+  dueDate: string;
+  daysOverdue: number;
+  bucket: string;
+  balanceNio: string;
+}
+export interface ArAgingReport {
+  asOf: string;
+  rows: ArAgingRow[];
+  totals: AgingTotals;
+}
+export interface ApAgingReport {
+  asOf: string;
+  rows: ApAgingRow[];
+  totals: AgingTotals;
+}
+export interface CashierDashboardReport {
+  branchId: string;
+  asOfDate: string;
+  jinotega: { total: number; air: number; mar: number; national: number; over7Days: number };
+  enTransito: number;
+  enRuta: { count: number; pendingCollectionNio: string };
+  deliveredToday: number;
+  activeErrands: number;
+  openCashSession: { open: boolean; sessionId: string | null; expectedCashNio: string; expectedCashUsd: string };
+}
+export interface ExecutiveDashboardReport {
+  from: string;
+  to: string;
+  kpis: { revenueNio: string; expensesNio: string; netNio: string; marginPct: string; cashFlowNio: string };
+  byModality: Array<{ modality: string; count: number; totalBaseNio: string; paidBaseNio: string }>;
+  errands: { count: number; serviceFeesNio: string };
+}
+function reportQueryString(query: ReportQuery): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== '') params.set(key, String(value));
+  }
+  const suffix = params.toString();
+  return suffix ? `?${suffix}` : '';
+}
+
 export const api = {
   login(identifier: string, password: string, branchId?: string): Promise<LoginResponse> {
     return post<LoginResponse>('/api/v1/auth/login', null, {
@@ -1119,6 +1227,27 @@ export const api = {
     input: { entryDate?: string; description?: string } = {},
   ): Promise<{ original: JournalEntry; reversal: JournalEntry }> {
     return post(`/api/v1/journal-entries/${encodeURIComponent(id)}/reverse`, token, input);
+  },
+  getTrialBalance(token: string, query: ReportQuery): Promise<{ report: TrialBalanceReport }> {
+    return request(`/api/v1/reports/trial-balance${reportQueryString(query)}`, { method: 'GET' }, token);
+  },
+  getIncomeStatement(token: string, query: ReportQuery): Promise<{ report: IncomeStatementReport }> {
+    return request(`/api/v1/reports/income-statement${reportQueryString(query)}`, { method: 'GET' }, token);
+  },
+  getBalanceSheet(token: string, query: ReportQuery): Promise<{ report: BalanceSheetReport }> {
+    return request(`/api/v1/reports/balance-sheet${reportQueryString(query)}`, { method: 'GET' }, token);
+  },
+  getArAging(token: string, query: ReportQuery): Promise<{ report: ArAgingReport }> {
+    return request(`/api/v1/reports/ar-aging${reportQueryString(query)}`, { method: 'GET' }, token);
+  },
+  getApAging(token: string, query: ReportQuery): Promise<{ report: ApAgingReport }> {
+    return request(`/api/v1/reports/ap-aging${reportQueryString(query)}`, { method: 'GET' }, token);
+  },
+  getCashierDashboard(token: string, query: ReportQuery): Promise<{ report: CashierDashboardReport }> {
+    return request(`/api/v1/reports/dashboard/cashier${reportQueryString(query)}`, { method: 'GET' }, token);
+  },
+  getExecutiveDashboard(token: string, query: ReportQuery): Promise<{ report: ExecutiveDashboardReport }> {
+    return request(`/api/v1/reports/dashboard/executive${reportQueryString(query)}`, { method: 'GET' }, token);
   },
   listDeliveryZones(token: string, branchId: string, includeInactive = false): Promise<{ zones: DeliveryZone[] }> {
     return request(`/api/v1/delivery-zones?branchId=${encodeURIComponent(branchId)}${includeInactive ? '&includeInactive=true' : ''}`, { method: 'GET' }, token);

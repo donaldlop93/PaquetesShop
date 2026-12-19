@@ -108,8 +108,8 @@ async function resolveRateInTx(tx: Prisma.TransactionClient): Promise<{ rate: Re
   return { rate: toDecimal(row.officialRate), rateDate: row.rateDate };
 }
 
-async function computeExpectedCash(
-  tx: Prisma.TransactionClient,
+export async function computeExpectedCash(
+  tx: PrismaClient | Prisma.TransactionClient,
   session: CashRegisterSession,
 ): Promise<{ nio: ReturnType<typeof toDecimal>; usd: ReturnType<typeof toDecimal> }> {
   const tenders = await tx.paymentTender.findMany({

@@ -11,10 +11,11 @@ import { DashboardView } from './views/DashboardView';
 import { ExpensesView } from './views/ExpensesView';
 import { HrView } from './views/HrView';
 import { PaymentsView } from './views/PaymentsView';
+import { ReportsView } from './views/ReportsView';
 import { SettingsView } from './views/SettingsView';
 import { ShipmentsView } from './views/ShipmentsView';
 
-type ViewId = 'dashboard' | 'customers' | 'shipments' | 'deliveries' | 'cash' | 'payments' | 'accounting' | 'expenses' | 'hr' | 'settings';
+type ViewId = 'dashboard' | 'customers' | 'shipments' | 'deliveries' | 'cash' | 'payments' | 'accounting' | 'reports' | 'expenses' | 'hr' | 'settings';
 
 interface NavItem {
   id: ViewId;
@@ -31,6 +32,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'cash', label: 'Caja', icon: 'cash', roles: ['ADMIN', 'CAJERO'] },
   { id: 'payments', label: 'Pagos', icon: 'receipt', roles: ['ADMIN', 'CAJERO'] },
   { id: 'accounting', label: 'Contabilidad', icon: 'chart', roles: ['ADMIN', 'CONTADOR'] },
+  { id: 'reports', label: 'Reportes', icon: 'chart', roles: ['ADMIN', 'CONTADOR', 'CAJERO'] },
   { id: 'expenses', label: 'Gastos', icon: 'receipt', roles: ['ADMIN', 'CAJERO', 'CONTADOR'] },
   { id: 'hr', label: 'RRHH', icon: 'calendar', roles: ['ADMIN', 'CONTADOR', 'CAJERO', 'OPERADOR_BODEGA', 'REPARTIDOR'] },
   { id: 'settings', label: 'Configuración', icon: 'settings', roles: ['ADMIN'] },
@@ -44,6 +46,7 @@ const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   cash: { title: 'Caja', subtitle: 'Sesiones, arqueo ciego y gastos' },
   payments: { title: 'Pagos', subtitle: 'Cobros mixtos, crédito y recibos' },
   accounting: { title: 'Contabilidad', subtitle: 'Asientos, tasas y reportes' },
+  reports: { title: 'Reportes', subtitle: 'Estados financieros, CxC/CxP y panel cajero' },
   expenses: { title: 'Gastos', subtitle: 'Gastos operativos, sobrantes y CxC empleados' },
   hr: { title: 'RRHH', subtitle: 'Asistencia GPS, permisos y prestaciones MITRAB' },
   settings: { title: 'Configuración', subtitle: 'Sucursales, usuarios y reglas' },
@@ -247,6 +250,15 @@ export function App() {
           {view === 'accounting' && (session.user.role === 'ADMIN' || session.user.role === 'CONTADOR') && (
             <AccountingView
               token={session.token}
+              branchId={activeBranchId}
+              branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
+              onUnauthorized={handleUnauthorized}
+            />
+          )}
+          {view === 'reports' && ['ADMIN', 'CAJERO', 'CONTADOR'].includes(session.user.role) && (
+            <ReportsView
+              token={session.token}
+              role={session.user.role}
               branchId={activeBranchId}
               branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
               onUnauthorized={handleUnauthorized}
