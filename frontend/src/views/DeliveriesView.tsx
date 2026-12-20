@@ -13,6 +13,7 @@ import {
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { ProvisionalReceipt } from '../components/ProvisionalReceipt';
+import { codDueForStop } from '../lib/cod';
 import {
   describeError,
   errandStatusLabel,
@@ -62,6 +63,10 @@ function stopOutcomeLabel(outcome: string) {
   if (outcome === 'DELIVERED') return 'Entregado';
   if (outcome === 'FAILED_ATTEMPT') return 'Intento fallido';
   return 'Pendiente';
+}
+
+function dueForStop(stop: DeliveryStop): number {
+  return codDueForStop(stop.shipment, stop.deliveryFeeNio);
 }
 
 export function DeliveriesView({ token, role, branchId, onUnauthorized }: DeliveriesViewProps) {
@@ -783,7 +788,7 @@ function CompleteStopModal({ token, runId, stop, offlineStore, onClose, onDone, 
 }) {
   const [outcome, setOutcome] = useState<'DELIVERED' | 'FAILED_ATTEMPT'>('DELIVERED');
   const [method, setMethod] = useState<'CASH_NIO' | 'CASH_USD' | 'TRANSFER_NIO' | 'PREPAID_OR_CREDIT'>('CASH_NIO');
-  const [collected, setCollected] = useState(stop.shipment.totalBaseNio);
+  const [collected, setCollected] = useState(dueForStop(stop).toFixed(2));
   const [receivedByName, setReceivedByName] = useState('');
   const [failureReason, setFailureReason] = useState('');
   const [proofPhotoUrl, setProofPhotoUrl] = useState('/api/v1/uploads/pod.jpg');
@@ -878,6 +883,7 @@ function CompleteStopModal({ token, runId, stop, offlineStore, onClose, onDone, 
       }
       if (err instanceof ApiError && err.status === 401) onError(err);
       else if (err instanceof ApiError && err.code === 'SYNC_CONFLICT') setLocalError('Conflicto de sincronización: la guía ya fue anulada, entregada o cobrada. Se preservó la evidencia para revisión del ADMIN.');
+      else if (err instanceof ApiError && err.code === 'COD_COLLECTION_MISMATCH') setLocalError('El monto cobrado no coincide con el flete y COD pendientes de la guía. Ajusta el cobro.');
       else setLocalError(describeErrorMessage(err));
     } finally {
       setSaving(false);
@@ -896,8 +902,15 @@ function CompleteStopModal({ token, runId, stop, offlineStore, onClose, onDone, 
         </label>
         {outcome === 'DELIVERED' ? (
           <>
+            {stop.shipment.paymentMode === 'COD' && (
+              <p className="muted">
+                COD a cobrar: {formatMoney(stop.shipment.codAmountNio, 'NIO')} · COD ya cobrado:{' '}
+                {formatMoney(stop.shipment.codCollectedNio, 'NIO')} · Tarifa de entrega:{' '}
+                {formatMoney(stop.deliveryFeeNio, 'NIO')}
+              </p>
+            )}
             <label className="field"><span>Método de cobro</span>
-              <select value={method} onChange={(event) => { const next = event.target.value as typeof method; setMethod(next); if (next === 'PREPAID_OR_CREDIT') setCollected('0.00'); else setCollected(stop.shipment.totalBaseNio); }}>
+              <select value={method} onChange={(event) => { const next = event.target.value as typeof method; setMethod(next); if (next === 'PREPAID_OR_CREDIT') setCollected('0.00'); else setCollected(dueForStop(stop).toFixed(2)); }}>
                 <option value="CASH_NIO">Efectivo Córdobas</option>
                 <option value="CASH_USD">Efectivo Dólares</option>
                 <option value="TRANSFER_NIO" disabled={offline || browserOffline}>Transferencia NIO (requiere conexión)</option>

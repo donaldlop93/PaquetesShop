@@ -21,6 +21,7 @@ import {
 import { Icon } from '../components/Icon';
 import { Modal } from '../components/Modal';
 import { PaymentReceipt } from '../components/PaymentReceipt';
+import { codPendingBalance, codPendingOnly } from '../lib/cod';
 import {
   describeError,
   formatDate,
@@ -48,6 +49,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   OVERDUE_CREDIT_BLOCKED: 'El cliente tiene saldo vencido. Un administrador puede autorizar una excepción con motivo.',
   CREDIT_EXCEPTION_FORBIDDEN: 'Solo un administrador puede autorizar excepciones de crédito vencido.',
   CREDIT_ON_EXISTING_BALANCE: 'No se puede aplicar crédito nuevo sobre guías con saldo a crédito existente.',
+  COD_CREDIT_NOT_ALLOWED: 'No se puede aplicar crédito sobre una guía COD. El cobro COD exige pago completo.',
+  COD_FULL_PAYMENT_REQUIRED: 'El cobro de una guía COD exige el pago completo de flete y COD.',
   INVALID_TENDER: 'Una forma de pago no es válida. Revisa método, moneda, monto, referencia y vuelto.',
   INSUFFICIENT_TENDER: 'El monto recibido no cubre el total a aplicar.',
   UNDERPAYMENT_FX: 'El monto recibido no cubre el total en NIO de las guías en dólares.',
@@ -98,8 +101,7 @@ function newIdempotencyKey(): string {
 }
 
 function pendingBalance(shipment: Shipment): string {
-  const balance = Math.max(0, Number(shipment.totalBaseNio) - Number(shipment.paidBaseNio));
-  return balance.toFixed(2);
+  return codPendingBalance(shipment).toFixed(2);
 }
 
 function handleAuthError(err: unknown, onUnauthorized: () => void): boolean {
@@ -614,6 +616,11 @@ function NewPaymentTab({
                         <td className="tabular">{formatMoney(shipment.paidBaseNio, 'NIO')}</td>
                         <td className="tabular">
                           <strong>{formatMoney(pendingBalance(shipment), 'NIO')}</strong>
+                          {shipment.paymentMode === 'COD' && (
+                            <span className="cell-sub">
+                              COD pendiente: {formatMoney(codPendingOnly(shipment), 'NIO')}
+                            </span>
+                          )}
                         </td>
                         <td>
                           {selected ? (

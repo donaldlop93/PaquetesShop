@@ -963,7 +963,7 @@ export interface DeliveryStop {
   transferReference: string | null; settledInCashSession: boolean; receivedByName: string | null; failureReason: string | null;
   latitude: string | null; longitude: string | null; proofPhotoUrl: string | null; isOfflineSync: boolean; syncConflict: boolean;
   deliveryZoneId: string | null; deliveryFeeNio: string; deliveryReceipt: { id: string; receiptNumber: string; provisional: boolean; issuedAt: string } | null;
-  shipment: { id: string; trackingCode: string; status: string; currency: string; totalBaseNio: string; paidBaseNio: string; deliveryFeeNio: string; deliveryAttemptCount: number; deliveryAddress: string | null; warehouseReceiptNumber: string | null; customer: { id: string; code: string; fullName: string; phone: string; address: string | null } | null };
+  shipment: { id: string; trackingCode: string; status: string; currency: string; paymentMode: string; totalBaseNio: string; paidBaseNio: string; codAmountNio: string; codCollectedNio: string; deliveryFeeNio: string; deliveryAttemptCount: number; deliveryAddress: string | null; warehouseReceiptNumber: string | null; customer: { id: string; code: string; fullName: string; phone: string; address: string | null } | null };
 }
 export interface DeliveryRun {
   id: string; runCode: string; branchId: string; status: 'IN_PROGRESS' | 'SETTLED'; collectionMethod: string | null; vehiclePlate: string | null;

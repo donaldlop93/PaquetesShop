@@ -7,6 +7,7 @@ import { PublicReceiptPage, PublicTrackingPage } from './pages-public';
 import { PublicLockerPage, PublicWebsitePage } from './pages-website';
 import { AccountingView } from './views/AccountingView';
 import { CashView } from './views/CashView';
+import { CodSettlementsView } from './views/CodSettlementsView';
 import { CustomersView } from './views/CustomersView';
 import { DeliveriesView } from './views/DeliveriesView';
 import { DashboardView } from './views/DashboardView';
@@ -17,7 +18,7 @@ import { ReportsView } from './views/ReportsView';
 import { SettingsView } from './views/SettingsView';
 import { ShipmentsView } from './views/ShipmentsView';
 
-type ViewId = 'dashboard' | 'customers' | 'shipments' | 'deliveries' | 'cash' | 'payments' | 'accounting' | 'reports' | 'expenses' | 'hr' | 'settings';
+type ViewId = 'dashboard' | 'customers' | 'shipments' | 'deliveries' | 'cash' | 'payments' | 'cod' | 'accounting' | 'reports' | 'expenses' | 'hr' | 'settings';
 
 interface NavItem {
   id: ViewId;
@@ -33,6 +34,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'deliveries', label: 'Entregas', icon: 'truck', roles: ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'REPARTIDOR'] },
   { id: 'cash', label: 'Caja', icon: 'cash', roles: ['ADMIN', 'CAJERO'] },
   { id: 'payments', label: 'Pagos', icon: 'receipt', roles: ['ADMIN', 'CAJERO'] },
+  { id: 'cod', label: 'Liquidaciones COD', icon: 'receipt', roles: ['ADMIN', 'CAJERO', 'CONTADOR'] },
   { id: 'accounting', label: 'Contabilidad', icon: 'chart', roles: ['ADMIN', 'CONTADOR'] },
   { id: 'reports', label: 'Reportes', icon: 'chart', roles: ['ADMIN', 'CONTADOR'] },
   { id: 'expenses', label: 'Gastos', icon: 'receipt', roles: ['ADMIN', 'CAJERO', 'CONTADOR'] },
@@ -47,6 +49,7 @@ const VIEW_TITLES: Record<ViewId, { title: string; subtitle: string }> = {
   deliveries: { title: 'Entregas', subtitle: 'Rutas, entregas y cobros en calle' },
   cash: { title: 'Caja', subtitle: 'Sesiones, arqueo ciego y gastos' },
   payments: { title: 'Pagos', subtitle: 'Cobros mixtos, crédito y recibos' },
+  cod: { title: 'Liquidaciones COD', subtitle: 'Recaudo COD pendiente y pagos a comercios' },
   accounting: { title: 'Contabilidad', subtitle: 'Asientos, tasas y reportes' },
   reports: { title: 'Reportes', subtitle: 'Estados financieros y antigüedad de saldos' },
   expenses: { title: 'Gastos', subtitle: 'Gastos operativos, sobrantes y CxC empleados' },
@@ -263,6 +266,15 @@ export function App() {
           )}
           {view === 'deliveries' && ['ADMIN', 'CAJERO', 'OPERADOR_BODEGA', 'REPARTIDOR'].includes(session.user.role) && (
             <DeliveriesView token={session.token} role={session.user.role} branchId={activeBranchId} onUnauthorized={handleUnauthorized} />
+          )}
+          {view === 'cod' && ['ADMIN', 'CAJERO', 'CONTADOR'].includes(session.user.role) && (
+            <CodSettlementsView
+              token={session.token}
+              role={session.user.role}
+              branchId={activeBranchId}
+              branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
+              onUnauthorized={handleUnauthorized}
+            />
           )}
           {view === 'accounting' && (session.user.role === 'ADMIN' || session.user.role === 'CONTADOR') && (
             <AccountingView
