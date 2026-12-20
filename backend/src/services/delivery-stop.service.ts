@@ -220,6 +220,21 @@ export async function completeDeliveryStop(
     const collectedBase = roundHalfUp(collectedNio.plus(roundHalfUp(collectedUsd.times(usdRate), 2)).plus(collectedTransfer), 2);
     const now = new Date();
 
+    const isCod = stop.shipment.paymentMode === 'COD';
+    let freightOutstanding = toDecimal(0);
+    let codOutstanding = toDecimal(0);
+    if (isCod) {
+      if (method === 'PREPAID_OR_CREDIT' || toDecimal(stop.shipment.codAmountNio).lte(0)) {
+        throw new HttpError(422, 'COD_COLLECTION_MISMATCH');
+      }
+      freightOutstanding = roundHalfUp(toDecimal(stop.shipment.totalBaseNio).minus(stop.shipment.paidBaseNio));
+      codOutstanding = roundHalfUp(toDecimal(stop.shipment.codAmountNio).minus(stop.shipment.codCollectedNio));
+      const expectedCollected = roundHalfUp(freightOutstanding.plus(codOutstanding).plus(stop.deliveryFeeNio));
+      if (!collectedBase.eq(expectedCollected)) {
+        throw new HttpError(422, 'COD_COLLECTION_MISMATCH');
+      }
+    }
+
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`delivery-receipt:${nicaraguaToday().slice(0, 7).replace('-', '')}`}))::text AS lock`;
     const monthStamp = nicaraguaToday().slice(0, 7).replace('-', '');
     const receiptPrefix = `REC-RUTA-${monthStamp}-`;
@@ -245,6 +260,12 @@ export async function completeDeliveryStop(
       receivedByName,
       deliveredAt: (clientRecordedAt ?? now).toISOString(),
       isOfflineSync: isOffline,
+      ...(isCod
+        ? {
+            codAmountNio: stop.shipment.codAmountNio.toFixed(2),
+            codCollectedNio: codOutstanding.toFixed(2),
+          }
+        : {}),
     };
     const receipt = await tx.deliveryReceipt.create({
       data: {
@@ -280,6 +301,7 @@ export async function completeDeliveryStop(
         completionIdempotencyKey: input.idempotencyKey,
         deliveryReceiptId: receipt.id,
         completedAt: now,
+        ...(isCod ? { codCollectedNio: codOutstanding.toFixed(2) } : {}),
       },
     });
     await tx.shipment.update({
@@ -293,8 +315,9 @@ export async function completeDeliveryStop(
         deliveryLng: String(lng),
         proofPhotoUrl: input.proofPhotoUrl?.trim() ?? null,
         deliveredAt: clientRecordedAt ?? now,
-        paidBaseNio: { increment: collectedBase.toFixed(2) },
+        paidBaseNio: { increment: (isCod ? freightOutstanding : collectedBase).toFixed(2) },
         version: { increment: 1 },
+        ...(isCod ? { codCollectedNio: { increment: codOutstanding.toFixed(2) } } : {}),
       },
     });
     await tx.shipmentEvent.create({

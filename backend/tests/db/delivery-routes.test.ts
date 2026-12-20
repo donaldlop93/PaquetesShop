@@ -107,6 +107,34 @@ async function makeShipment(branchId: string, userId: string, customerId: string
   return shipment;
 }
 
+async function makeCodShipment(branchId: string, userId: string, customerId: string, totalBaseNio: string, codAmountNio: string) {
+  const tag = suffix();
+  const shipment = await prisma.shipment.create({
+    data: {
+      idempotencyKey: crypto.randomUUID(),
+      trackingCode: `PJ-COD-${tag}`.toUpperCase().slice(0, 30),
+      branchId,
+      customerId,
+      modality: 'AIR',
+      declaredWeightLb: '2.0000',
+      description: 'Guía COD delivery',
+      currency: 'USD',
+      exchangeRateUsed: '36.6243',
+      totalBaseNio,
+      paidBaseNio: '0.00',
+      codAmountNio,
+      codCollectedNio: '0.00',
+      paymentMode: 'COD',
+      status: 'EN_BODEGA_JINOTEGA',
+      enteredJinotegaAt: new Date(),
+      deliveryAddress: 'Barrio El Centro',
+      createdById: userId,
+    },
+  });
+  created.shipmentIds.push(shipment.id);
+  return shipment;
+}
+
 async function cleanup() {
   if (created.runIds.length) {
     await prisma.shipmentEvent.deleteMany({ where: { notes: { contains: 'delivery-test' } } });
@@ -415,5 +443,136 @@ describe('delivery zones and motomandados', () => {
     expect(close.status).toBe(200);
     expect(close.body.session.expectedCashNio).toBe('275.00');
     expect(close.body.session.varianceNio).toBe('0.00');
+  });
+
+  it('records COD delivery splitting freight and COD accumulators', async () => {
+    const admin = await adminAuth();
+    const courier = await makeUser('REPARTIDOR', true);
+    const customer = await makeCustomer();
+    const shipment = await makeCodShipment(admin.branchId, admin.userId, customer.id, '200.00', '150.00');
+    const zoneRes = await request(app)
+      .post('/api/v1/delivery-zones')
+      .set('Authorization', admin.token)
+      .send({ branchId: admin.branchId, name: `Zona ${suffix()}`, feeNio: '45.00' });
+    created.zoneIds.push(zoneRes.body.zone.id);
+
+    const createRes = await request(app)
+      .post('/api/v1/delivery-runs')
+      .set('Authorization', admin.token)
+      .send({ branchId: admin.branchId, courierId: courier.employeeId, stops: [{ shipmentId: shipment.id, deliveryZoneId: zoneRes.body.zone.id }] });
+    expect(createRes.status).toBe(201);
+    created.runIds.push(createRes.body.run.id);
+
+    const stopId = createRes.body.run.stops[0].id as string;
+    const delivered = await request(app)
+      .patch(`/api/v1/delivery-stops/${stopId}/complete`)
+      .set('Authorization', tokenFor(courier.user, courier.employeeId))
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        outcome: 'DELIVERED',
+        collectionMethod: 'CASH_NIO',
+        collectedNio: '395.00',
+        receivedByName: 'María López',
+        latitude: 13.091,
+        longitude: -86.001,
+        proofPhotoUrl: '/api/v1/uploads/pod.jpg',
+        clientRecordedAt: new Date().toISOString(),
+        isOfflineSync: false,
+      });
+    expect(delivered.status).toBe(200);
+    created.receiptIds.push(delivered.body.stop.deliveryReceipt.id);
+
+    const stop = await prisma.deliveryStop.findUniqueOrThrow({ where: { id: stopId } });
+    expect(stop.codCollectedNio.toFixed(2)).toBe('150.00');
+
+    const deliveredShipment = await prisma.shipment.findUniqueOrThrow({ where: { id: shipment.id } });
+    expect(deliveredShipment.status).toBe('ENTREGADO');
+    expect(deliveredShipment.paidBaseNio.toFixed(2)).toBe('200.00');
+    expect(deliveredShipment.codCollectedNio.toFixed(2)).toBe('150.00');
+
+    const receipt = await prisma.deliveryReceipt.findUniqueOrThrow({ where: { id: delivered.body.stop.deliveryReceipt.id } });
+    const snapshot = receipt.snapshot as Record<string, unknown>;
+    expect(snapshot.codAmountNio).toBe('150.00');
+    expect(snapshot.codCollectedNio).toBe('150.00');
+  });
+
+  it('rejects COD delivery with wrong collected amount', async () => {
+    const admin = await adminAuth();
+    const courier = await makeUser('REPARTIDOR', true);
+    const customer = await makeCustomer();
+    const shipment = await makeCodShipment(admin.branchId, admin.userId, customer.id, '200.00', '150.00');
+    const zoneRes = await request(app)
+      .post('/api/v1/delivery-zones')
+      .set('Authorization', admin.token)
+      .send({ branchId: admin.branchId, name: `Zona ${suffix()}`, feeNio: '45.00' });
+    created.zoneIds.push(zoneRes.body.zone.id);
+
+    const createRes = await request(app)
+      .post('/api/v1/delivery-runs')
+      .set('Authorization', admin.token)
+      .send({ branchId: admin.branchId, courierId: courier.employeeId, stops: [{ shipmentId: shipment.id, deliveryZoneId: zoneRes.body.zone.id }] });
+    expect(createRes.status).toBe(201);
+    created.runIds.push(createRes.body.run.id);
+
+    const stopId = createRes.body.run.stops[0].id as string;
+    const rejected = await request(app)
+      .patch(`/api/v1/delivery-stops/${stopId}/complete`)
+      .set('Authorization', tokenFor(courier.user, courier.employeeId))
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        outcome: 'DELIVERED',
+        collectionMethod: 'CASH_NIO',
+        collectedNio: '350.00',
+        receivedByName: 'María López',
+        latitude: 13.091,
+        longitude: -86.001,
+        proofPhotoUrl: '/api/v1/uploads/pod.jpg',
+        clientRecordedAt: new Date().toISOString(),
+        isOfflineSync: false,
+      });
+    expect(rejected.status).toBe(422);
+    expect(rejected.body.error).toBe('COD_COLLECTION_MISMATCH');
+
+    const stop = await prisma.deliveryStop.findUniqueOrThrow({ where: { id: stopId } });
+    expect(stop.outcome).toBe('PENDING');
+    const after = await prisma.shipment.findUniqueOrThrow({ where: { id: shipment.id } });
+    expect(after.status).toBe('EN_RUTA_ENTREGA');
+  });
+
+  it('rejects PREPAID_OR_CREDIT for COD deliveries', async () => {
+    const admin = await adminAuth();
+    const courier = await makeUser('REPARTIDOR', true);
+    const customer = await makeCustomer();
+    const shipment = await makeCodShipment(admin.branchId, admin.userId, customer.id, '200.00', '150.00');
+    const zoneRes = await request(app)
+      .post('/api/v1/delivery-zones')
+      .set('Authorization', admin.token)
+      .send({ branchId: admin.branchId, name: `Zona ${suffix()}`, feeNio: '45.00' });
+    created.zoneIds.push(zoneRes.body.zone.id);
+
+    const createRes = await request(app)
+      .post('/api/v1/delivery-runs')
+      .set('Authorization', admin.token)
+      .send({ branchId: admin.branchId, courierId: courier.employeeId, stops: [{ shipmentId: shipment.id, deliveryZoneId: zoneRes.body.zone.id }] });
+    expect(createRes.status).toBe(201);
+    created.runIds.push(createRes.body.run.id);
+
+    const stopId = createRes.body.run.stops[0].id as string;
+    const rejected = await request(app)
+      .patch(`/api/v1/delivery-stops/${stopId}/complete`)
+      .set('Authorization', tokenFor(courier.user, courier.employeeId))
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        outcome: 'DELIVERED',
+        collectionMethod: 'PREPAID_OR_CREDIT',
+        receivedByName: 'María López',
+        latitude: 13.091,
+        longitude: -86.001,
+        proofPhotoUrl: '/api/v1/uploads/pod.jpg',
+        clientRecordedAt: new Date().toISOString(),
+        isOfflineSync: false,
+      });
+    expect(rejected.status).toBe(422);
+    expect(rejected.body.error).toBe('COD_COLLECTION_MISMATCH');
   });
 });
