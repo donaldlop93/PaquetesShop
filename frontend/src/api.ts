@@ -484,6 +484,7 @@ export interface Shipment {
   totalBaseNio: string;
   paidBaseNio: string;
   codAmountNio: string;
+  codCollectedNio: string;
   paymentMode: string;
   status: string;
   deliveryAddress: string | null;
@@ -534,6 +535,42 @@ export interface Pagination {
   limit: number;
   total: number;
   pages: number;
+}
+
+export type CodPaymentAcctCode = '1101.01' | '1102.01';
+export interface CodSettlement {
+  id: string;
+  shipmentId: string;
+  trackingCode: string;
+  customerId: string;
+  customerName: string;
+  branchId: string;
+  grossCodNio: string;
+  commissionNio: string;
+  netPayableNio: string;
+  paymentAcctCode: CodPaymentAcctCode;
+  cashSessionId: string | null;
+  journalEntryId: string | null;
+  settledById: string;
+  settledAt: string;
+}
+export interface PendingCodSettlement {
+  shipmentId: string;
+  trackingCode: string;
+  customerId: string;
+  customerName: string;
+  branchId: string;
+  totalBaseNio: string;
+  paidBaseNio: string;
+  codAmountNio: string;
+  codCollectedNio: string;
+  deliveredAt: string | null;
+}
+export interface CreateCodSettlementInput {
+  shipmentId: string;
+  commissionNio?: string;
+  paymentAcctCode: CodPaymentAcctCode;
+  cashSessionId?: string | null;
 }
 
 export interface ImportRowResult {
@@ -1482,6 +1519,27 @@ export const api = {
   },
   settleDeliveryRun(token: string, id: string, input: { cashSessionId: string; courierFeeNio?: string }): Promise<{ run: DeliveryRun; journalEntryId: string | null; replayed: boolean }> {
     return post(`/api/v1/delivery-runs/${encodeURIComponent(id)}/settle`, token, input);
+  },
+  listCodSettlements(
+    token: string,
+    query: { branchId?: string; customerId?: string } = {},
+  ): Promise<{ settlements: CodSettlement[] }> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== '') params.set(key, String(value));
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request(`/api/v1/cod-settlements${suffix}`, { method: 'GET' }, token);
+  },
+  listPendingCodSettlements(token: string, branchId?: string): Promise<{ pending: PendingCodSettlement[] }> {
+    const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : '';
+    return request(`/api/v1/cod-settlements/pending${query}`, { method: 'GET' }, token);
+  },
+  createCodSettlement(
+    token: string,
+    input: CreateCodSettlementInput,
+  ): Promise<{ settlement: CodSettlement; replayed: boolean }> {
+    return post('/api/v1/cod-settlements', token, input);
   },
   listErrands(token: string, query: { branchId?: string; status?: ErrandStatus; courierId?: string } = {}): Promise<{ errands: GeneralErrand[] }> {
     const params = new URLSearchParams();

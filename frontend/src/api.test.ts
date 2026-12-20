@@ -364,4 +364,74 @@ describe('api client', () => {
       },
     });
   });
+
+  it('lista liquidaciones COD por sucursal con bearer token', async () => {
+    const settlement = {
+      id: 'cs1',
+      shipmentId: 's1',
+      trackingCode: 'PJ-AIR-00001',
+      customerId: 'c1',
+      customerName: 'Cliente Prueba',
+      branchId: 'b1',
+      grossCodNio: '100.00',
+      commissionNio: '5.00',
+      netPayableNio: '95.00',
+      paymentAcctCode: '1102.01',
+      cashSessionId: null,
+      journalEntryId: 'je1',
+      settledById: 'u1',
+      settledAt: '2026-12-20T12:00:00.000Z',
+    };
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ settlements: [settlement] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await api.listCodSettlements('token-123', { branchId: 'b1' });
+
+    expect(result.settlements).toHaveLength(1);
+    expect(result.settlements[0].id).toBe('cs1');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/v1/cod-settlements?branchId=b1');
+    expect(init.method).toBe('GET');
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer token-123');
+  });
+
+  it('lista liquidaciones COD pendientes por sucursal', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ pending: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await api.listPendingCodSettlements('token-123', 'b1');
+
+    expect(result.pending).toEqual([]);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/v1/cod-settlements/pending?branchId=b1');
+    expect(init.method).toBe('GET');
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer token-123');
+  });
+
+  it('crea liquidación COD con pago por banco', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse({ settlement: { id: 'cs1', netPayableNio: '95.00' }, replayed: false }, 201),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await api.createCodSettlement('token-123', {
+      shipmentId: 's1',
+      commissionNio: '5.00',
+      paymentAcctCode: '1102.01',
+      cashSessionId: null,
+    });
+
+    expect(result.settlement.id).toBe('cs1');
+    expect(result.replayed).toBe(false);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/v1/cod-settlements');
+    expect(init.method).toBe('POST');
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer token-123');
+    expect(JSON.parse(String(init.body))).toEqual({
+      shipmentId: 's1',
+      commissionNio: '5.00',
+      paymentAcctCode: '1102.01',
+      cashSessionId: null,
+    });
+  });
 });
