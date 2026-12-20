@@ -110,6 +110,26 @@ describe('schema Prisma — contabilidad, caja/pagos, RRHH y notificaciones', ()
     expect(field('PayrollItem', 'employeeReceivableDeductionNio')).toBeDefined();
   });
 
+  it('acota planilla por sucursal con unicidad de sucursal y período', async () => {
+    expect(field('PayrollRun', 'branchId').isRequired).toBe(true);
+    expect(field('PayrollRun', 'branch').kind).toBe('object');
+    expect(field('Branch', 'payrollRuns').kind).toBe('object');
+    const payrollRun = model('PayrollRun');
+    const uniqueIndexes = (payrollRun as unknown as {
+      uniqueIndexes?: Array<{ name: string | null; fields: string[] }>;
+    }).uniqueIndexes ?? [];
+    expect(uniqueIndexes.some((index) => index.fields.join(',') === 'branchId,periodCode')).toBe(true);
+    expect(schemaText).toContain('@@unique([branchId, periodCode])');
+    expect(schemaText).toContain('@@index([periodCode])');
+    const migrationSql = await readFile(
+      fileURLToPath(new URL('../prisma/migrations/20261220130000_payroll_run_branch/migration.sql', import.meta.url)),
+      'utf8',
+    );
+    expect(migrationSql).toContain(
+      'CREATE UNIQUE INDEX "PayrollRun_branchId_periodCode_key" ON "PayrollRun"("branchId", "periodCode");',
+    );
+  });
+
   it('hace idempotente el pago y permite caja nula y vencimiento de crédito', () => {
     expect(field('Payment', 'idempotencyKey').isUnique).toBe(true);
     expect(field('Payment', 'receiptNumber').isUnique).toBe(true);

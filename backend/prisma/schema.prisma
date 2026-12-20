@@ -250,6 +250,7 @@ model Branch {
   uploadedFiles     UploadedFile[]
   payablePayments   PayablePayment[]
   codSettlements    CodSettlement[]
+  payrollRuns       PayrollRun[]
 
   @@index([active])
 }
@@ -1246,6 +1247,8 @@ model PayrollConfig {
 
 model PayrollRun {
   id              String        @id @default(cuid())
+  branchId        String
+  branch          Branch        @relation(fields: [branchId], references: [id])
   periodCode      String
   startDate       DateTime      @db.Date
   endDate         DateTime      @db.Date
@@ -1261,6 +1264,7 @@ model PayrollRun {
 
   items           PayrollItem[]
 
+  @@unique([branchId, periodCode])
   @@index([periodCode])
 }
 
