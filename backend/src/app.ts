@@ -8,6 +8,7 @@ import { createLockerAdminRouter, createLockerRouter } from './routes/locker.rou
 import { createPublicRouter } from './routes/public.routes.js';
 import { createWhatsappRouter } from './routes/whatsapp.routes.js';
 import { createCargotrackAccountWebhookRouter } from './routes/cargotrackAccountWebhook.routes.js';
+import { createCodSettlementRouter } from './routes/codSettlement.routes.js';
 import type { WhatsappConfig } from './services/whatsapp.service.js';
 import { createAccountRouter } from './routes/account.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
@@ -112,6 +113,7 @@ export function createApp(options: AppOptions = {}): express.Express {
     app.use('/api/v1/expenses', createExpenseRouter(locals));
     app.use('/api/v1/suppliers', createSupplierRouter(locals));
     app.use('/api/v1/payables', createPayableRouter(locals));
+    app.use('/api/v1/cod-settlements', createCodSettlementRouter(locals));
     app.use('/api/v1/uploads', createUploadRouter(locals));
     app.use('/api/v1/cash-overages', createCashOverageRouter(locals));
     app.use('/api/v1/hr/employee-ar', createEmployeeReceivableRouter(locals));
