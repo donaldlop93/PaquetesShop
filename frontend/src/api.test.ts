@@ -396,12 +396,26 @@ describe('api client', () => {
   });
 
   it('lista liquidaciones COD pendientes por sucursal', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ pending: [] }));
+    const pending = {
+      shipmentId: 's1',
+      trackingCode: 'PJ-AIR-00001',
+      customerId: null,
+      customerName: null,
+      branchId: 'b1',
+      totalBaseNio: '100.00',
+      paidBaseNio: '0.00',
+      codAmountNio: '100.00',
+      codCollectedNio: '100.00',
+      deliveredAt: '2026-12-20T12:00:00.000Z',
+    };
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ pending: [pending] }));
     vi.stubGlobal('fetch', fetchMock);
 
     const result = await api.listPendingCodSettlements('token-123', 'b1');
 
-    expect(result.pending).toEqual([]);
+    expect(result.pending).toHaveLength(1);
+    expect(result.pending[0].customerId).toBeNull();
+    expect(result.pending[0].customerName).toBeNull();
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/v1/cod-settlements/pending?branchId=b1');
     expect(init.method).toBe('GET');

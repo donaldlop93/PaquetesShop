@@ -557,8 +557,8 @@ export interface CodSettlement {
 export interface PendingCodSettlement {
   shipmentId: string;
   trackingCode: string;
-  customerId: string;
-  customerName: string;
+  customerId: string | null;
+  customerName: string | null;
   branchId: string;
   totalBaseNio: string;
   paidBaseNio: string;
