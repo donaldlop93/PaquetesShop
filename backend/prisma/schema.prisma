@@ -249,6 +249,7 @@ model Branch {
   payables          Payable[]
   uploadedFiles     UploadedFile[]
   payablePayments   PayablePayment[]
+  codSettlements    CodSettlement[]
 
   @@index([active])
 }
@@ -356,6 +357,7 @@ model Customer {
   payments              Payment[]
   ledgerEntries         CustomerLedgerEntry[]
   notifications         NotificationOutbox[]
+  codSettlements        CodSettlement[]
 }
 
 model Tariff {
@@ -476,6 +478,7 @@ model Shipment {
   totalBaseNio          Decimal               @default(0) @db.Decimal(14, 2)
   paidBaseNio           Decimal               @default(0) @db.Decimal(14, 2)
   codAmountNio          Decimal               @default(0) @db.Decimal(14, 2)
+  codCollectedNio       Decimal               @default(0) @db.Decimal(14, 2)
 
   paymentMode           PaymentMode           @default(FREIGHT_COLLECT)
   status                ShipmentStatus        @default(REGISTRADO)
@@ -517,6 +520,7 @@ model Shipment {
   allocations           PaymentAllocation[]
   ledgerEntries         CustomerLedgerEntry[]
   notifications         NotificationOutbox[]
+  codSettlement         CodSettlement?
 
   @@index([branchId])
   @@index([warehouseReceiptId])
@@ -667,6 +671,7 @@ model DeliveryStop {
   outcome               DeliveryStopOutcome   @default(PENDING)
   collectionMethod      FieldCollectionMethod?
   collectedNio          Decimal               @default(0) @db.Decimal(14, 2)
+  codCollectedNio       Decimal               @default(0) @db.Decimal(14, 2)
   collectedUsd          Decimal               @default(0) @db.Decimal(14, 2)
   collectedTransferNio  Decimal               @default(0) @db.Decimal(14, 2)
   transferReference     String?
@@ -853,6 +858,7 @@ model CashRegisterSession {
   settledEmployeeReceivables EmployeeReceivable[] @relation("SettlementCashSession")
   deliveryRuns     DeliveryRun[]     @relation("SettledDeliveryRuns")
   payablePayments  PayablePayment[]
+  codSettlements   CodSettlement[]
 
   @@index([branchId, status])
   @@index([cashierUserId])
@@ -1057,6 +1063,29 @@ model PayablePaymentAllocation {
 
   @@index([paymentId])
   @@index([installmentId])
+}
+
+model CodSettlement {
+  id             String               @id @default(cuid())
+  shipmentId     String               @unique
+  shipment       Shipment             @relation(fields: [shipmentId], references: [id])
+  customerId     String
+  customer       Customer             @relation(fields: [customerId], references: [id])
+  branchId       String
+  branch         Branch               @relation(fields: [branchId], references: [id])
+  grossCodNio    Decimal              @db.Decimal(14, 2)
+  commissionNio  Decimal              @db.Decimal(14, 2)
+  netPayableNio  Decimal              @db.Decimal(14, 2)
+  paymentAcctCode String
+  cashSessionId  String?
+  cashSession    CashRegisterSession? @relation(fields: [cashSessionId], references: [id])
+  journalEntryId String?
+  settledById    String
+  settledAt      DateTime             @default(now())
+
+  @@index([branchId, settledAt])
+  @@index([customerId, settledAt])
+  @@index([cashSessionId])
 }
 
 model BusinessExpense {

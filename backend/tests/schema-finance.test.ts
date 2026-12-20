@@ -49,9 +49,10 @@ describe('schema Prisma — contabilidad, caja/pagos, RRHH y notificaciones', ()
     'PayrollRun',
     'PayrollItem',
     'NotificationOutbox',
+    'CodSettlement',
   ];
 
-  it('define los 22 modelos financieros, de caja, RRHH y notificaciones', () => {
+  it('define los 23 modelos financieros, de caja, RRHH y notificaciones', () => {
     const names = dmmf.datamodel.models.map((item) => item.name);
     for (const name of financeModels) expect(names).toContain(name);
   });
@@ -134,6 +135,16 @@ describe('schema Prisma — contabilidad, caja/pagos, RRHH y notificaciones', ()
     expect(field('JournalLine', 'amountOriginal')).toBeDefined();
     expect(field('JournalLine', 'exchangeRate')).toBeDefined();
     expect(field('JournalLine', 'employeeId')).toBeDefined();
+  });
+
+  it('defines formal cod settlements and COD collected accumulators', () => {
+    expect(model('CodSettlement')).toBeTruthy();
+    for (const name of ['shipmentId', 'customerId', 'branchId', 'grossCodNio', 'commissionNio', 'netPayableNio', 'paymentAcctCode', 'settledById', 'settledAt']) {
+      expect(field('CodSettlement', name)).toBeTruthy();
+    }
+    expect(field('CodSettlement', 'shipmentId')?.isUnique).toBe(true);
+    expect(field('Shipment', 'codCollectedNio')).toBeTruthy();
+    expect(field('DeliveryStop', 'codCollectedNio')).toBeTruthy();
   });
 
   it('no introduce tenantId ni flags viejos de IVA', () => {
