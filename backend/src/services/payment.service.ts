@@ -317,6 +317,17 @@ export async function createPayment(
     const shipments = await tx.shipment.findMany({ where: { id: { in: shipmentIds } } });
     if (shipments.length !== shipmentIds.length) throw new HttpError(404, 'SHIPMENT_NOT_FOUND');
     const shipmentMap = new Map(shipments.map((shipment) => [shipment.id, shipment]));
+    const hasCodAllocation = normalizedAllocations.some((a) => shipmentMap.get(a.shipmentId)!.paymentMode === 'COD');
+    if (hasCodAllocation && input.useCredit) {
+      throw new HttpError(422, 'COD_CREDIT_NOT_ALLOWED');
+    }
+    interface CodCalc {
+      freightOutstanding: ReturnType<typeof toDecimal>;
+      codOutstanding: ReturnType<typeof toDecimal>;
+      taxPortion: ReturnType<typeof toDecimal>;
+      netFreight: ReturnType<typeof toDecimal>;
+    }
+    const codCalc = new Map<string, CodCalc>();
     for (const allocation of normalizedAllocations) {
       const shipment = shipmentMap.get(allocation.shipmentId)!;
       if (shipment.customerId !== customer.id) throw new HttpError(422, 'MIXED_CUSTOMER_BATCH');
@@ -324,8 +335,30 @@ export async function createPayment(
         throw new HttpError(422, 'SHIPMENT_ALREADY_CANCELLED');
       }
       if (shipment.branchId !== branchId) throw new HttpError(422, 'SHIPMENT_BRANCH_MISMATCH');
-      const outstanding = roundHalfUp(toDecimal(shipment.totalBaseNio).minus(shipment.paidBaseNio));
-      if (allocation.amountBaseNio.gt(outstanding)) throw new HttpError(422, 'ALLOCATION_EXCEEDS_BALANCE');
+      if (shipment.paymentMode === 'COD') {
+        const codAmountNio = toDecimal(shipment.codAmountNio);
+        if (codAmountNio.lte(0)) throw new HttpError(422, 'COD_NOT_APPLICABLE');
+        const freightOutstanding = roundHalfUp(toDecimal(shipment.totalBaseNio).minus(shipment.paidBaseNio));
+        const codOutstanding = roundHalfUp(codAmountNio.minus(shipment.codCollectedNio));
+        const codDue = roundHalfUp(freightOutstanding.plus(codOutstanding));
+        if (!allocation.amountBaseNio.eq(codDue)) throw new HttpError(422, 'COD_FULL_PAYMENT_REQUIRED');
+        const taxNio =
+          shipment.currency === 'USD'
+            ? roundHalfUp(toDecimal(shipment.taxOriginal).mul(shipment.exchangeRateUsed))
+            : roundHalfUp(toDecimal(shipment.taxOriginal));
+        const totalBase = toDecimal(shipment.totalBaseNio);
+        const paidBefore = toDecimal(shipment.paidBaseNio);
+        const taxPortion = totalBase.gt(0)
+          ? roundHalfUp(taxNio.mul(paidBefore.plus(freightOutstanding)).div(totalBase)).minus(
+              roundHalfUp(taxNio.mul(paidBefore).div(totalBase)),
+            )
+          : toDecimal(0);
+        const netFreight = roundHalfUp(freightOutstanding.minus(taxPortion));
+        codCalc.set(shipment.id, { freightOutstanding, codOutstanding, taxPortion, netFreight });
+      } else {
+        const outstanding = roundHalfUp(toDecimal(shipment.totalBaseNio).minus(shipment.paidBaseNio));
+        if (allocation.amountBaseNio.gt(outstanding)) throw new HttpError(422, 'ALLOCATION_EXCEEDS_BALANCE');
+      }
     }
 
     for (const tender of normalizedTenders) {
@@ -533,6 +566,18 @@ export async function createPayment(
       paidBudget = paidBudget.minus(paidPart);
       const creditPart = roundHalfUp(allocation.amountBaseNio.minus(paidPart));
 
+      if (shipment.paymentMode === 'COD') {
+        await tx.shipment.update({
+          where: { id: shipment.id },
+          data: {
+            paidBaseNio: shipment.totalBaseNio.toFixed(2),
+            codCollectedNio: shipment.codAmountNio.toFixed(2),
+            version: { increment: 1 },
+          },
+        });
+        continue;
+      }
+
       if (paidPart.gt(0) && creditPart.gt(0)) {
         await tx.shipment.update({
           where: { id: shipment.id },
@@ -657,7 +702,11 @@ export async function createPayment(
         memo: `Ganancia diferencial cambiario ${payment.receiptNumber}`,
       });
     }
-    const cxcCredit = paidAppliedTotal;
+    let codAppliedTotal = toDecimal(0);
+    for (const calc of codCalc.values()) {
+      codAppliedTotal = codAppliedTotal.plus(calc.freightOutstanding).plus(calc.codOutstanding);
+    }
+    const cxcCredit = roundHalfUp(paidAppliedTotal.minus(codAppliedTotal));
     if (cxcCredit.gt(0)) {
       lines.push({
         accountCode: '1103.01',
@@ -668,6 +717,41 @@ export async function createPayment(
         exchangeRate: '1.0000',
         memo: `Cobro ${payment.receiptNumber} cliente ${customer.code}`,
       });
+    }
+    for (const calc of codCalc.values()) {
+      if (calc.netFreight.gt(0)) {
+        lines.push({
+          accountCode: '4101.02',
+          debitBase: '0.00',
+          creditBase: calc.netFreight.toFixed(2),
+          currency: 'NIO',
+          amountOriginal: calc.netFreight.toFixed(2),
+          exchangeRate: '1.0000',
+          memo: `Flete COD ${payment.receiptNumber}`,
+        });
+      }
+      if (calc.taxPortion.gt(0)) {
+        lines.push({
+          accountCode: '2102.01',
+          debitBase: '0.00',
+          creditBase: calc.taxPortion.toFixed(2),
+          currency: 'NIO',
+          amountOriginal: calc.taxPortion.toFixed(2),
+          exchangeRate: '1.0000',
+          memo: `IVA flete COD ${payment.receiptNumber}`,
+        });
+      }
+      if (calc.codOutstanding.gt(0)) {
+        lines.push({
+          accountCode: '2103.01',
+          debitBase: '0.00',
+          creditBase: calc.codOutstanding.toFixed(2),
+          currency: 'NIO',
+          amountOriginal: calc.codOutstanding.toFixed(2),
+          exchangeRate: '1.0000',
+          memo: `Mercadería COD ${payment.receiptNumber}`,
+        });
+      }
     }
 
     const entry =

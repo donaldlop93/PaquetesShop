@@ -83,6 +83,50 @@ async function createShipment(auth: string, branchId: string, customerId: string
   return response.body.shipment as { id: string; totalBaseNio: string; trackingCode: string };
 }
 
+async function createShipmentFixture(
+  branchId: string,
+  customerId: string,
+  userId: string,
+  opts: {
+    paymentMode: 'COD' | 'FREIGHT_COLLECT';
+    totalBaseNio: string;
+    codAmountNio?: string;
+    subtotalOriginal?: string;
+    taxOriginal?: string;
+    isTaxableSnapshot?: boolean;
+    currency?: 'NIO' | 'USD';
+    exchangeRateUsed?: string;
+  },
+) {
+  const tag = suffix();
+  const shipment = await prisma.shipment.create({
+    data: {
+      idempotencyKey: crypto.randomUUID(),
+      trackingCode: `PJ-T2-${tag}`.toUpperCase().slice(0, 30),
+      branchId,
+      customerId,
+      modality: 'AIR',
+      declaredWeightLb: '1.0000',
+      description: 'Guía prueba COD T2',
+      currency: opts.currency ?? 'NIO',
+      exchangeRateUsed: opts.exchangeRateUsed ?? '1.0000',
+      subtotalOriginal: opts.subtotalOriginal ?? opts.totalBaseNio,
+      taxOriginal: opts.taxOriginal ?? '0.00',
+      totalOriginal: opts.totalBaseNio,
+      totalBaseNio: opts.totalBaseNio,
+      paidBaseNio: '0.00',
+      codAmountNio: opts.codAmountNio ?? '0.00',
+      codCollectedNio: '0.00',
+      isTaxableSnapshot: opts.isTaxableSnapshot ?? false,
+      paymentMode: opts.paymentMode,
+      status: 'REGISTRADO',
+      createdById: userId,
+    },
+  });
+  created.shipmentIds.push(shipment.id);
+  return shipment;
+}
+
 async function openSession(auth: string, branchId: string) {
   const response = await request(app)
     .post('/api/v1/cash-sessions/open')
@@ -131,6 +175,7 @@ async function cleanup() {
     if (shipmentIds.length) {
       await tx.customerLedgerEntry.deleteMany({ where: { shipmentId: { in: shipmentIds } } });
       await tx.paymentAllocation.deleteMany({ where: { shipmentId: { in: shipmentIds } } });
+      await tx.codSettlement.deleteMany({ where: { shipmentId: { in: shipmentIds } } });
       await tx.shipmentEvent.deleteMany({ where: { shipmentId: { in: shipmentIds } } });
       await tx.shipmentIncident.deleteMany({ where: { shipmentId: { in: shipmentIds } } });
       await tx.shipment.deleteMany({ where: { id: { in: shipmentIds } } });
@@ -636,5 +681,193 @@ describe('payment routes', () => {
       });
     expect(changeTooBig.status).toBe(422);
     expect(changeTooBig.body.error).toBe('INVALID_TENDER');
+  });
+
+  it('collects full COD at counter and credits 2103.01 liability', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', branch.id);
+    const auth = tokenFor(cashier, branch.id);
+    const sessionId = await openSession(auth, branch.id);
+    const customer = await makeCustomer();
+    const shipment = await createShipmentFixture(branch.id, customer.id, cashier.id, {
+      paymentMode: 'COD',
+      totalBaseNio: '200.00',
+      codAmountNio: '150.00',
+    });
+
+    const response = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        cashSessionId: sessionId,
+        customerId: customer.id,
+        allocations: [{ shipmentId: shipment.id, amountBaseNio: '350.00' }],
+        tenders: [{ method: 'CASH_NIO', currency: 'NIO', amountOrig: '350.00' }],
+      });
+    expect(response.status, JSON.stringify(response.body)).toBe(201);
+    created.paymentIds.push(response.body.payment.id);
+    expect(response.body.payment.totalAppliedNio).toBe('350.00');
+
+    const updated = await prisma.shipment.findUniqueOrThrow({ where: { id: shipment.id } });
+    expect(updated.paidBaseNio.toFixed(2)).toBe('200.00');
+    expect(updated.codCollectedNio.toFixed(2)).toBe('150.00');
+    expect(await prisma.customerLedgerEntry.count({ where: { shipmentId: shipment.id } })).toBe(0);
+
+    const entry = await prisma.journalEntry.findFirstOrThrow({
+      where: { sourceModule: 'PAYMENT', sourceId: response.body.payment.id },
+      include: { lines: { include: { account: true } } },
+    });
+    const debit = entry.lines.filter((line) => line.debitBase.gt(0));
+    const credit = entry.lines.filter((line) => line.creditBase.gt(0));
+    expect(debit.find((line) => line.account.code === '1101.01')?.debitBase.toFixed(2)).toBe('350.00');
+    expect(credit.find((line) => line.account.code === '4101.02')?.creditBase.toFixed(2)).toBe('200.00');
+    expect(credit.find((line) => line.account.code === '2103.01')?.creditBase.toFixed(2)).toBe('150.00');
+    expect(credit.find((line) => line.account.code === '1103.01')).toBeUndefined();
+    expect(debit.reduce((sum, line) => sum + Number(line.debitBase), 0).toFixed(2)).toBe(
+      credit.reduce((sum, line) => sum + Number(line.creditBase), 0).toFixed(2),
+    );
+  });
+
+  it('splits freight tax and COD liability for taxable COD shipments', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', branch.id);
+    const auth = tokenFor(cashier, branch.id);
+    const sessionId = await openSession(auth, branch.id);
+    const customer = await makeCustomer();
+    const shipment = await createShipmentFixture(branch.id, customer.id, cashier.id, {
+      paymentMode: 'COD',
+      totalBaseNio: '230.00',
+      codAmountNio: '100.00',
+      subtotalOriginal: '200.00',
+      taxOriginal: '30.00',
+      isTaxableSnapshot: true,
+    });
+
+    const response = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        cashSessionId: sessionId,
+        customerId: customer.id,
+        allocations: [{ shipmentId: shipment.id, amountBaseNio: '330.00' }],
+        tenders: [{ method: 'CASH_NIO', currency: 'NIO', amountOrig: '330.00' }],
+      });
+    expect(response.status, JSON.stringify(response.body)).toBe(201);
+    created.paymentIds.push(response.body.payment.id);
+
+    const entry = await prisma.journalEntry.findFirstOrThrow({
+      where: { sourceModule: 'PAYMENT', sourceId: response.body.payment.id },
+      include: { lines: { include: { account: true } } },
+    });
+    const credit = entry.lines.filter((line) => line.creditBase.gt(0));
+    expect(credit.find((line) => line.account.code === '4101.02')?.creditBase.toFixed(2)).toBe('200.00');
+    expect(credit.find((line) => line.account.code === '2102.01')?.creditBase.toFixed(2)).toBe('30.00');
+    expect(credit.find((line) => line.account.code === '2103.01')?.creditBase.toFixed(2)).toBe('100.00');
+    expect(entry.lines.find((line) => line.debitBase.gt(0))?.account.code).toBe('1101.01');
+    const debit = entry.lines.filter((line) => line.debitBase.gt(0)).reduce((sum, line) => sum + Number(line.debitBase), 0);
+    const creditTotal = credit.reduce((sum, line) => sum + Number(line.creditBase), 0);
+    expect(debit.toFixed(2)).toBe(creditTotal.toFixed(2));
+  });
+
+  it('rejects credit and partial payment for COD allocations', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', branch.id);
+    const auth = tokenFor(cashier, branch.id);
+    const sessionId = await openSession(auth, branch.id);
+    const customer = await makeCustomer();
+    const shipment = await createShipmentFixture(branch.id, customer.id, cashier.id, {
+      paymentMode: 'COD',
+      totalBaseNio: '200.00',
+      codAmountNio: '150.00',
+    });
+    const paymentsBefore = await prisma.payment.count();
+    const entriesBefore = await prisma.journalEntry.count();
+
+    const withCredit = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        cashSessionId: sessionId,
+        customerId: customer.id,
+        allocations: [{ shipmentId: shipment.id, amountBaseNio: '350.00' }],
+        tenders: [{ method: 'CASH_NIO', currency: 'NIO', amountOrig: '350.00' }],
+        useCredit: true,
+      });
+    expect(withCredit.status).toBe(422);
+    expect(withCredit.body.error).toBe('COD_CREDIT_NOT_ALLOWED');
+
+    const partial = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        cashSessionId: sessionId,
+        customerId: customer.id,
+        allocations: [{ shipmentId: shipment.id, amountBaseNio: '100.00' }],
+        tenders: [{ method: 'CASH_NIO', currency: 'NIO', amountOrig: '100.00' }],
+      });
+    expect(partial.status).toBe(422);
+    expect(partial.body.error).toBe('COD_FULL_PAYMENT_REQUIRED');
+
+    const updated = await prisma.shipment.findUniqueOrThrow({ where: { id: shipment.id } });
+    expect(updated.paidBaseNio.toFixed(2)).toBe('0.00');
+    expect(updated.codCollectedNio.toFixed(2)).toBe('0.00');
+    expect(await prisma.payment.count()).toBe(paymentsBefore);
+    expect(await prisma.journalEntry.count()).toBe(entriesBefore);
+  });
+
+  it('keeps non-COD mixed payment behavior unchanged', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', branch.id);
+    const auth = tokenFor(cashier, branch.id);
+    const sessionId = await openSession(auth, branch.id);
+    const customer = await makeCustomer();
+    const codShipment = await createShipmentFixture(branch.id, customer.id, cashier.id, {
+      paymentMode: 'COD',
+      totalBaseNio: '200.00',
+      codAmountNio: '150.00',
+    });
+    const normalShipment = await createShipmentFixture(branch.id, customer.id, cashier.id, {
+      paymentMode: 'FREIGHT_COLLECT',
+      totalBaseNio: '100.00',
+    });
+
+    const response = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', auth)
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        cashSessionId: sessionId,
+        customerId: customer.id,
+        allocations: [
+          { shipmentId: codShipment.id, amountBaseNio: '350.00' },
+          { shipmentId: normalShipment.id, amountBaseNio: '100.00' },
+        ],
+        tenders: [{ method: 'CASH_NIO', currency: 'NIO', amountOrig: '450.00' }],
+      });
+    expect(response.status, JSON.stringify(response.body)).toBe(201);
+    created.paymentIds.push(response.body.payment.id);
+
+    const codUpdated = await prisma.shipment.findUniqueOrThrow({ where: { id: codShipment.id } });
+    const normalUpdated = await prisma.shipment.findUniqueOrThrow({ where: { id: normalShipment.id } });
+    expect(codUpdated.paidBaseNio.toFixed(2)).toBe('200.00');
+    expect(codUpdated.codCollectedNio.toFixed(2)).toBe('150.00');
+    expect(normalUpdated.paidBaseNio.toFixed(2)).toBe('100.00');
+
+    const entry = await prisma.journalEntry.findFirstOrThrow({
+      where: { sourceModule: 'PAYMENT', sourceId: response.body.payment.id },
+      include: { lines: { include: { account: true } } },
+    });
+    const credit = entry.lines.filter((line) => line.creditBase.gt(0));
+    expect(credit.find((line) => line.account.code === '4101.02')?.creditBase.toFixed(2)).toBe('200.00');
+    expect(credit.find((line) => line.account.code === '2103.01')?.creditBase.toFixed(2)).toBe('150.00');
+    expect(credit.find((line) => line.account.code === '1103.01')?.creditBase.toFixed(2)).toBe('100.00');
+    expect(entry.lines.find((line) => line.debitBase.gt(0))?.account.code).toBe('1101.01');
+    const debit = entry.lines.filter((line) => line.debitBase.gt(0)).reduce((sum, line) => sum + Number(line.debitBase), 0);
+    const creditTotal = credit.reduce((sum, line) => sum + Number(line.creditBase), 0);
+    expect(debit.toFixed(2)).toBe(creditTotal.toFixed(2));
   });
 });

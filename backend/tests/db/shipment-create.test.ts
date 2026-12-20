@@ -170,6 +170,7 @@ describe('POST /api/v1/shipments', () => {
       specialFeeAmount: '0.00',
       discountPercent: '0.00',
       codAmountNio: '0.00',
+      codCollectedNio: '0.00',
       paymentMode: 'FREIGHT_COLLECT',
       carrierTracking: 'CT-778899',
       deliveryAddress: 'Barrio Los Pinos, Jinotega',

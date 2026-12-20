@@ -340,6 +340,7 @@ export function serializeShipment(shipment: ShipmentDetail) {
     totalBaseNio: shipment.totalBaseNio.toFixed(2),
     paidBaseNio: shipment.paidBaseNio.toFixed(2),
     codAmountNio: shipment.codAmountNio.toFixed(2),
+    codCollectedNio: shipment.codCollectedNio.toFixed(2),
     paymentMode: shipment.paymentMode,
     status: shipment.status,
     arrivedWarehouseAt: shipment.arrivedWarehouseAt?.toISOString() ?? null,
