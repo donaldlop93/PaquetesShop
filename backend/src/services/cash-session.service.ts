@@ -124,6 +124,10 @@ export async function computeExpectedCash(
     where: { cashSessionId: session.id },
     select: { paymentAcctCode: true, currency: true, amountOriginal: true },
   });
+  const codSettlements = await tx.codSettlement.findMany({
+    where: { cashSessionId: session.id, paymentAcctCode: '1101.01' },
+    select: { netPayableNio: true },
+  });
 
   let nio = toDecimal(session.openingCashNio);
   let usd = toDecimal(session.openingCashUsd);
@@ -143,6 +147,9 @@ export async function computeExpectedCash(
   for (const payment of payablePayments) {
     if (payment.paymentAcctCode === '1101.01' && payment.currency === 'NIO') nio = nio.minus(payment.amountOriginal);
     if (payment.paymentAcctCode === '1101.02' && payment.currency === 'USD') usd = usd.minus(payment.amountOriginal);
+  }
+  for (const settlement of codSettlements) {
+    nio = nio.minus(settlement.netPayableNio);
   }
   const settledReceivables = await tx.employeeReceivable.findMany({
     where: { settlementCashSessionId: session.id, status: 'SETTLED' },

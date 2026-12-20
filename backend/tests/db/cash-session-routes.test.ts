@@ -18,6 +18,8 @@ const created = {
   paymentIds: [] as string[],
   sessionIds: [] as string[],
   employeeIds: [] as string[],
+  shipmentIds: [] as string[],
+  settlementIds: [] as string[],
 };
 
 function suffix() {
@@ -123,10 +125,61 @@ async function addCashPayment(sessionId: string, branchId: string, userId: strin
   return payment;
 }
 
+async function addCodSettlement(
+  branchId: string,
+  customerId: string,
+  userId: string,
+  opts: { netPayableNio: string; paymentAcctCode: string; cashSessionId: string | null },
+) {
+  const tag = suffix();
+  const shipment = await prisma.shipment.create({
+    data: {
+      idempotencyKey: crypto.randomUUID(),
+      trackingCode: `PJ-CS-${tag}`.toUpperCase().slice(0, 30),
+      branchId,
+      customerId,
+      modality: 'AIR',
+      declaredWeightLb: '1.0000',
+      description: 'Guía prueba arqueo COD',
+      currency: 'NIO',
+      exchangeRateUsed: '1.0000',
+      subtotalOriginal: '200.00',
+      taxOriginal: '0.00',
+      totalOriginal: '200.00',
+      totalBaseNio: '200.00',
+      paidBaseNio: '200.00',
+      codAmountNio: '150.00',
+      codCollectedNio: '150.00',
+      paymentMode: 'COD',
+      status: 'ENTREGADO',
+      deliveredAt: new Date('2026-12-18T00:00:00.000Z'),
+      createdById: userId,
+    },
+  });
+  created.shipmentIds.push(shipment.id);
+  const settlement = await prisma.codSettlement.create({
+    data: {
+      shipmentId: shipment.id,
+      customerId,
+      branchId,
+      grossCodNio: '150.00',
+      commissionNio: '10.00',
+      netPayableNio: opts.netPayableNio,
+      paymentAcctCode: opts.paymentAcctCode,
+      cashSessionId: opts.cashSessionId,
+      settledById: userId,
+    },
+  });
+  created.settlementIds.push(settlement.id);
+  return settlement;
+}
+
 async function cleanup() {
   const sessionIds = [...created.sessionIds];
   const paymentIds = [...created.paymentIds];
-  if (sessionIds.length || paymentIds.length) {
+  const shipmentIds = [...created.shipmentIds];
+  const settlementIds = [...created.settlementIds];
+  if (sessionIds.length || paymentIds.length || shipmentIds.length || settlementIds.length) {
     const entries = await prisma.journalEntry.findMany({
       where: { OR: [{ sourceId: { in: [...sessionIds, ...paymentIds] } }] },
       select: { id: true },
@@ -143,6 +196,12 @@ async function cleanup() {
         await tx.paymentAllocation.deleteMany({ where: { paymentId: { in: paymentIds } } });
         await tx.customerLedgerEntry.deleteMany({ where: { paymentId: { in: paymentIds } } });
         await tx.payment.deleteMany({ where: { id: { in: paymentIds } } });
+      }
+      if (settlementIds.length) {
+        await tx.codSettlement.deleteMany({ where: { id: { in: settlementIds } } });
+      }
+      if (shipmentIds.length) {
+        await tx.shipment.deleteMany({ where: { id: { in: shipmentIds } } });
       }
       if (sessionIds.length) {
         await tx.cashOverage.deleteMany({ where: { cashSessionId: { in: sessionIds } } });
@@ -165,6 +224,8 @@ async function cleanup() {
   created.paymentIds = [];
   created.sessionIds = [];
   created.employeeIds = [];
+  created.shipmentIds = [];
+  created.settlementIds = [];
 }
 
 afterEach(async () => {
@@ -329,6 +390,88 @@ describe('cash session routes', () => {
       .set('Authorization', auth)
       .send({ branchId: branch.id, openingCashNio: '9999999999999.99', openingCashUsd: '0.00' });
     expect(tooLarge.status).toBe(400);
+  });
+
+  it('subtracts cash COD settlement from expected NIO', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', [branch.id], true);
+    const auth = tokenFor(cashier.user, branch.id, cashier.employeeId);
+    const open = await request(app)
+      .post('/api/v1/cash-sessions/open')
+      .set('Authorization', auth)
+      .send({ branchId: branch.id, openingCashNio: '500.00', openingCashUsd: '0.00' });
+    expect(open.status).toBe(201);
+    created.sessionIds.push(open.body.session.id);
+
+    const customer = await makeCustomer();
+    await addCodSettlement(branch.id, customer.id, cashier.user.id, {
+      netPayableNio: '140.00',
+      paymentAcctCode: '1101.01',
+      cashSessionId: open.body.session.id,
+    });
+
+    const close = await request(app)
+      .post(`/api/v1/cash-sessions/${open.body.session.id}/close`)
+      .set('Authorization', auth)
+      .send({ countedCashNio: '360.00', countedCashUsd: '0.00' });
+    expect(close.status).toBe(200);
+    expect(close.body.session.expectedCashNio).toBe('360.00');
+    expect(close.body.session.varianceNio).toBe('0.00');
+  });
+
+  it('does not subtract bank COD settlement from cash', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', [branch.id], true);
+    const auth = tokenFor(cashier.user, branch.id, cashier.employeeId);
+    const open = await request(app)
+      .post('/api/v1/cash-sessions/open')
+      .set('Authorization', auth)
+      .send({ branchId: branch.id, openingCashNio: '500.00', openingCashUsd: '0.00' });
+    expect(open.status).toBe(201);
+    created.sessionIds.push(open.body.session.id);
+
+    const customer = await makeCustomer();
+    await addCodSettlement(branch.id, customer.id, cashier.user.id, {
+      netPayableNio: '140.00',
+      paymentAcctCode: '1102.01',
+      cashSessionId: null,
+    });
+
+    const close = await request(app)
+      .post(`/api/v1/cash-sessions/${open.body.session.id}/close`)
+      .set('Authorization', auth)
+      .send({ countedCashNio: '500.00', countedCashUsd: '0.00' });
+    expect(close.status).toBe(200);
+    expect(close.body.session.expectedCashNio).toBe('500.00');
+    expect(close.body.session.varianceNio).toBe('0.00');
+  });
+
+  it('blocks close with INVALID_CASH_BALANCE when cash COD settlement exceeds expected cash', async () => {
+    const branch = await mainBranch();
+    const cashier = await makeUser('CAJERO', [branch.id], true);
+    const auth = tokenFor(cashier.user, branch.id, cashier.employeeId);
+    const open = await request(app)
+      .post('/api/v1/cash-sessions/open')
+      .set('Authorization', auth)
+      .send({ branchId: branch.id, openingCashNio: '100.00', openingCashUsd: '0.00' });
+    expect(open.status).toBe(201);
+    created.sessionIds.push(open.body.session.id);
+
+    const customer = await makeCustomer();
+    await addCodSettlement(branch.id, customer.id, cashier.user.id, {
+      netPayableNio: '140.00',
+      paymentAcctCode: '1101.01',
+      cashSessionId: open.body.session.id,
+    });
+
+    const close = await request(app)
+      .post(`/api/v1/cash-sessions/${open.body.session.id}/close`)
+      .set('Authorization', auth)
+      .send({ countedCashNio: '0.00', countedCashUsd: '0.00' });
+    expect(close.status).toBe(422);
+    expect(close.body.error).toBe('INVALID_CASH_BALANCE');
+    const session = await prisma.cashRegisterSession.findUniqueOrThrow({ where: { id: open.body.session.id } });
+    expect(session.status).toBe('OPEN');
   });
 
   it('rejects a shortage without cashier employee profile and leaves the session open', async () => {
