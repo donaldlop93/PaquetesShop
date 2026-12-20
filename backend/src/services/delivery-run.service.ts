@@ -281,7 +281,26 @@ export async function settleDeliveryRun(
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`delivery-run:${runId}`}))::text AS lock`;
     const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "DeliveryRun" WHERE "id" = ${runId} FOR UPDATE`;
     if (!locked.length) throw new HttpError(404, 'DELIVERY_RUN_NOT_FOUND');
-    const existing = await tx.deliveryRun.findUniqueOrThrow({ where: { id: runId }, include: { stops: true } });
+    const existing = await tx.deliveryRun.findUniqueOrThrow({
+      where: { id: runId },
+      include: {
+        stops: {
+          include: {
+            shipment: {
+              select: {
+                id: true,
+                paymentMode: true,
+                totalBaseNio: true,
+                paidBaseNio: true,
+                currency: true,
+                taxOriginal: true,
+                exchangeRateUsed: true,
+              },
+            },
+          },
+        },
+      },
+    });
     if (existing.status === 'SETTLED') {
       return { run: await tx.deliveryRun.findUniqueOrThrow({ where: { id: runId }, include: deliveryRunInclude }), replayed: true };
     }
@@ -308,7 +327,6 @@ export async function settleDeliveryRun(
     const cashNio = delivered.reduce((sum, stop) => sum.plus(stop.collectedNio), toDecimal(0));
     const cashUsd = delivered.reduce((sum, stop) => sum.plus(stop.collectedUsd), toDecimal(0));
     const transferNio = delivered.reduce((sum, stop) => sum.plus(stop.collectedTransferNio), toDecimal(0));
-    const deliveryFees = delivered.reduce((sum, stop) => sum.plus(stop.deliveryFeeNio), toDecimal(0));
     let usdRate = toDecimal(0);
     if (cashUsd.gt(0)) {
       const rateRow = await tx.exchangeRate.findFirst({ where: { rateDate: { lte: dateOnlyToUtcDate(nicaraguaToday()) } }, orderBy: { rateDate: 'desc' } });
@@ -316,16 +334,62 @@ export async function settleDeliveryRun(
       usdRate = toDecimal(rateRow.officialRate);
     }
     const cashUsdBase = roundHalfUp(cashUsd.times(usdRate), 2);
-    const collectedBase = roundHalfUp(cashNio.plus(cashUsdBase).plus(transferNio), 2);
+
+    let nonCodCollectedBase = toDecimal(0);
+    let nonCodDeliveryFees = toDecimal(0);
+    let codDeliveryFees = toDecimal(0);
+    let codLiability = toDecimal(0);
+    let codTax = toDecimal(0);
+    let codFreightNet = toDecimal(0);
+    let hasCod = false;
+
+    for (const stop of delivered) {
+      const shipment = stop.shipment;
+      const stopBase = roundHalfUp(
+        toDecimal(stop.collectedNio)
+          .plus(roundHalfUp(toDecimal(stop.collectedUsd).times(usdRate), 2))
+          .plus(toDecimal(stop.collectedTransferNio)),
+        2,
+      );
+      if (shipment.paymentMode === 'COD') {
+        hasCod = true;
+        const freightCollected = roundHalfUp(stopBase.minus(stop.codCollectedNio).minus(stop.deliveryFeeNio), 2);
+        const taxNio =
+          shipment.currency === 'USD'
+            ? roundHalfUp(toDecimal(shipment.taxOriginal).mul(shipment.exchangeRateUsed), 2)
+            : roundHalfUp(toDecimal(shipment.taxOriginal), 2);
+        const totalBase = toDecimal(shipment.totalBaseNio);
+        const paidAfter = toDecimal(shipment.paidBaseNio);
+        const paidBeforeRaw = paidAfter.minus(freightCollected);
+        const paidBefore = paidBeforeRaw.gt(0) ? paidBeforeRaw : toDecimal(0);
+        const taxPortion = totalBase.gt(0)
+          ? roundHalfUp(taxNio.mul(paidAfter).div(totalBase), 2).minus(
+              roundHalfUp(taxNio.mul(paidBefore).div(totalBase), 2),
+            )
+          : toDecimal(0);
+        codLiability = codLiability.plus(stop.codCollectedNio);
+        codTax = codTax.plus(taxPortion);
+        codFreightNet = codFreightNet.plus(roundHalfUp(freightCollected.minus(taxPortion), 2));
+        codDeliveryFees = codDeliveryFees.plus(stop.deliveryFeeNio);
+      } else {
+        nonCodCollectedBase = nonCodCollectedBase.plus(stopBase);
+        nonCodDeliveryFees = nonCodDeliveryFees.plus(stop.deliveryFeeNio);
+      }
+    }
+
     const lines: JournalLineInput[] = [];
     if (cashNio.gt(0)) lines.push({ accountCode: '1101.01', debitBase: cashNio.toFixed(2), memo: 'Efectivo NIO recibido de ruta' });
     if (cashUsdBase.gt(0)) lines.push({ accountCode: '1101.02', debitBase: cashUsdBase.toFixed(2), currency: 'USD', amountOriginal: cashUsd.toFixed(2), exchangeRate: usdRate.toFixed(4), memo: 'Efectivo USD recibido de ruta' });
     if (transferNio.gt(0)) lines.push({ accountCode: '1102.01', debitBase: transferNio.toFixed(2), memo: 'Transferencias cobradas en ruta' });
-    if (collectedBase.gt(0)) lines.push({ accountCode: '1103.01', creditBase: collectedBase.toFixed(2), memo: 'Aplicación de cobros en ruta' });
-    if (deliveryFees.gt(0)) {
-      lines.push({ accountCode: '1103.01', debitBase: deliveryFees.toFixed(2), memo: 'Tarifas de entrega a domicilio' });
-      lines.push({ accountCode: '4101.01', creditBase: deliveryFees.toFixed(2), memo: 'Ingreso por entrega a domicilio' });
+    if (nonCodCollectedBase.gt(0)) lines.push({ accountCode: '1103.01', creditBase: nonCodCollectedBase.toFixed(2), memo: 'Aplicación de cobros en ruta' });
+    if (hasCod) {
+      if (codLiability.gt(0)) lines.push({ accountCode: '2103.01', creditBase: codLiability.toFixed(2), memo: 'Mercadería COD recaudada por liquidar' });
+      if (codFreightNet.gt(0)) lines.push({ accountCode: '4101.02', creditBase: codFreightNet.toFixed(2), memo: 'Ingreso por flete COD en ruta' });
+      if (codTax.gt(0)) lines.push({ accountCode: '2102.01', creditBase: codTax.toFixed(2), memo: 'IVA débito fiscal COD en ruta' });
     }
+    const deliveryFeeTotal = nonCodDeliveryFees.plus(codDeliveryFees);
+    if (nonCodDeliveryFees.gt(0)) lines.push({ accountCode: '1103.01', debitBase: nonCodDeliveryFees.toFixed(2), memo: 'Tarifas de entrega a domicilio' });
+    if (deliveryFeeTotal.gt(0)) lines.push({ accountCode: '4101.01', creditBase: deliveryFeeTotal.toFixed(2), memo: 'Ingreso por entrega a domicilio' });
     if (courierFee.gt(0)) {
       lines.push({ accountCode: '5201.06', debitBase: courierFee.toFixed(2), memo: 'Comisión de motomandado' });
       lines.push({ accountCode: '1101.01', creditBase: courierFee.toFixed(2), memo: 'Pago de comisión desde caja' });
@@ -368,7 +432,7 @@ export async function settleDeliveryRun(
       action: 'DELIVERY_RUN_SETTLED',
       entityType: 'DeliveryRun',
       entityId: runId,
-      metadata: { runCode: existing.runCode, cashSessionId: session.id, collectedBase: collectedBase.toFixed(2), courierFeeNio: courierFee.toFixed(2), journalEntryId },
+      metadata: { runCode: existing.runCode, cashSessionId: session.id, collectedBase: roundHalfUp(cashNio.plus(cashUsdBase).plus(transferNio), 2).toFixed(2), courierFeeNio: courierFee.toFixed(2), journalEntryId },
       ipAddress: actor.ipAddress,
     });
     return { run: await tx.deliveryRun.findUniqueOrThrow({ where: { id: runId }, include: deliveryRunInclude }), replayed: false };

@@ -99,6 +99,16 @@ export async function batchDeliverShipments(
     const notReady = shipments.filter((shipment) => shipment.status !== 'EN_BODEGA_JINOTEGA');
     if (notReady.length > 0) throw new HttpError(422, 'SHIPMENT_NOT_READY');
 
+    for (const shipment of shipments) {
+      if (
+        shipment.paymentMode === 'COD' &&
+        (toDecimal(shipment.paidBaseNio).lt(shipment.totalBaseNio) ||
+          toDecimal(shipment.codCollectedNio).lt(shipment.codAmountNio))
+      ) {
+        throw new HttpError(422, 'COD_NOT_COLLECTED');
+      }
+    }
+
     const now = new Date();
     const monthStamp = nicaraguaToday().slice(0, 7).replace('-', '');
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`delivery-receipt:${monthStamp}`}))::text AS lock`;
@@ -113,9 +123,14 @@ export async function batchDeliverShipments(
 
     let totalBase = toDecimal(0);
     let totalPaid = toDecimal(0);
+    const codShipments = shipments.filter((shipment) => shipment.paymentMode === 'COD');
+    let codCollectedTotal = toDecimal(0);
     for (const shipment of shipments) {
       totalBase = totalBase.plus(shipment.totalBaseNio);
       totalPaid = totalPaid.plus(shipment.paidBaseNio);
+    }
+    for (const shipment of codShipments) {
+      codCollectedTotal = codCollectedTotal.plus(shipment.codCollectedNio);
     }
     const receivedByName = input.receivedByName.trim();
     const snapshot = {
@@ -134,6 +149,7 @@ export async function batchDeliverShipments(
       receivedByName,
       receivedByDocument: input.receivedByDocument?.trim() || null,
       deliveredAt: now.toISOString(),
+      ...(codShipments.length > 0 ? { codCollectedNio: codCollectedTotal.toFixed(2) } : {}),
     };
     const receipt = await tx.deliveryReceipt.create({
       data: {

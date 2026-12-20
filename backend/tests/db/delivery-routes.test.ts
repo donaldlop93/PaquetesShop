@@ -135,6 +135,42 @@ async function makeCodShipment(branchId: string, userId: string, customerId: str
   return shipment;
 }
 
+async function makeTaxableCodShipment(
+  branchId: string,
+  userId: string,
+  customerId: string,
+  opts: { totalBaseNio: string; codAmountNio: string; subtotalOriginal: string; taxOriginal: string },
+) {
+  const tag = suffix();
+  const shipment = await prisma.shipment.create({
+    data: {
+      idempotencyKey: crypto.randomUUID(),
+      trackingCode: `PJ-COD-${tag}`.toUpperCase().slice(0, 30),
+      branchId,
+      customerId,
+      modality: 'AIR',
+      declaredWeightLb: '2.0000',
+      description: 'Guía COD delivery gravada',
+      currency: 'NIO',
+      exchangeRateUsed: '1.0000',
+      totalBaseNio: opts.totalBaseNio,
+      paidBaseNio: '0.00',
+      subtotalOriginal: opts.subtotalOriginal,
+      taxOriginal: opts.taxOriginal,
+      isTaxableSnapshot: true,
+      codAmountNio: opts.codAmountNio,
+      codCollectedNio: '0.00',
+      paymentMode: 'COD',
+      status: 'EN_BODEGA_JINOTEGA',
+      enteredJinotegaAt: new Date(),
+      deliveryAddress: 'Barrio El Centro',
+      createdById: userId,
+    },
+  });
+  created.shipmentIds.push(shipment.id);
+  return shipment;
+}
+
 async function cleanup() {
   if (created.runIds.length) {
     await prisma.shipmentEvent.deleteMany({ where: { notes: { contains: 'delivery-test' } } });
@@ -574,5 +610,181 @@ describe('delivery zones and motomandados', () => {
       });
     expect(rejected.status).toBe(422);
     expect(rejected.body.error).toBe('COD_COLLECTION_MISMATCH');
+  });
+
+  it('settles COD route collections into freight tax commission liability and fee', async () => {
+    const admin = await adminAuth();
+    const courier = await makeUser('REPARTIDOR', true);
+    const cashier = await makeUser('CAJERO');
+    const customer = await makeCustomer();
+    const shipment = await makeTaxableCodShipment(admin.branchId, admin.userId, customer.id, {
+      totalBaseNio: '230.00',
+      codAmountNio: '100.00',
+      subtotalOriginal: '200.00',
+      taxOriginal: '30.00',
+    });
+    const zoneRes = await request(app)
+      .post('/api/v1/delivery-zones')
+      .set('Authorization', admin.token)
+      .send({ branchId: admin.branchId, name: `Zona ${suffix()}`, feeNio: '45.00' });
+    created.zoneIds.push(zoneRes.body.zone.id);
+
+    const createRes = await request(app)
+      .post('/api/v1/delivery-runs')
+      .set('Authorization', admin.token)
+      .send({ branchId: admin.branchId, courierId: courier.employeeId, stops: [{ shipmentId: shipment.id, deliveryZoneId: zoneRes.body.zone.id }] });
+    expect(createRes.status).toBe(201);
+    created.runIds.push(createRes.body.run.id);
+    const runId = createRes.body.run.id as string;
+    const stopId = createRes.body.run.stops[0].id as string;
+
+    const delivered = await request(app)
+      .patch(`/api/v1/delivery-stops/${stopId}/complete`)
+      .set('Authorization', tokenFor(courier.user, courier.employeeId))
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        outcome: 'DELIVERED',
+        collectionMethod: 'CASH_NIO',
+        collectedNio: '375.00',
+        receivedByName: 'María López',
+        latitude: 13.091,
+        longitude: -86.001,
+        proofPhotoUrl: '/api/v1/uploads/pod.jpg',
+        clientRecordedAt: new Date().toISOString(),
+        isOfflineSync: false,
+      });
+    expect(delivered.status).toBe(200);
+    created.receiptIds.push(delivered.body.stop.deliveryReceipt.id);
+
+    const cashierAuth = tokenFor(cashier.user);
+    const open = await request(app).post('/api/v1/cash-sessions/open').set('Authorization', cashierAuth).send({ branchId: admin.branchId, openingCashNio: '100.00', openingCashUsd: '0.00' });
+    expect(open.status).toBe(201);
+    const sessionId = open.body.session.id as string;
+    created.sessionIds.push(sessionId);
+
+    const settle = await request(app).post(`/api/v1/delivery-runs/${runId}/settle`).set('Authorization', cashierAuth).send({ cashSessionId: sessionId });
+    expect(settle.status, JSON.stringify(settle.body)).toBe(200);
+    expect(settle.body.run.expectedCashNio).toBe('375.00');
+    created.journalIds.push(settle.body.journalEntryId);
+
+    const entry = await prisma.journalEntry.findFirstOrThrow({
+      where: { sourceModule: 'COURIER_SETTLEMENT', sourceId: runId },
+      include: { lines: { include: { account: true } } },
+    });
+    const debit = entry.lines.filter((line) => line.debitBase.gt(0));
+    const credit = entry.lines.filter((line) => line.creditBase.gt(0));
+    expect(debit.find((line) => line.account.code === '1101.01')?.debitBase.toFixed(2)).toBe('375.00');
+    expect(credit.find((line) => line.account.code === '4101.02')?.creditBase.toFixed(2)).toBe('200.00');
+    expect(credit.find((line) => line.account.code === '2102.01')?.creditBase.toFixed(2)).toBe('30.00');
+    expect(credit.find((line) => line.account.code === '2103.01')?.creditBase.toFixed(2)).toBe('100.00');
+    expect(credit.find((line) => line.account.code === '4101.01')?.creditBase.toFixed(2)).toBe('45.00');
+    expect(entry.lines.some((line) => line.account.code === '1103.01')).toBe(false);
+    const totalDebit = debit.reduce((sum, line) => sum + Number(line.debitBase), 0);
+    const totalCredit = credit.reduce((sum, line) => sum + Number(line.creditBase), 0);
+    expect(totalDebit.toFixed(2)).toBe(totalCredit.toFixed(2));
+  });
+
+  it('keeps non-COD route settlement journal unchanged when mixed with COD', async () => {
+    const admin = await adminAuth();
+    const courier = await makeUser('REPARTIDOR', true);
+    const cashier = await makeUser('CAJERO');
+    const customer = await makeCustomer();
+    const normal = await makeShipment(admin.branchId, admin.userId, customer.id, '100.00');
+    const cod = await makeTaxableCodShipment(admin.branchId, admin.userId, customer.id, {
+      totalBaseNio: '230.00',
+      codAmountNio: '100.00',
+      subtotalOriginal: '200.00',
+      taxOriginal: '30.00',
+    });
+    const zoneNormal = await request(app)
+      .post('/api/v1/delivery-zones')
+      .set('Authorization', admin.token)
+      .send({ branchId: admin.branchId, name: `Zona ${suffix()}`, feeNio: '20.00' });
+    created.zoneIds.push(zoneNormal.body.zone.id);
+    const zoneCod = await request(app)
+      .post('/api/v1/delivery-zones')
+      .set('Authorization', admin.token)
+      .send({ branchId: admin.branchId, name: `Zona ${suffix()}`, feeNio: '45.00' });
+    created.zoneIds.push(zoneCod.body.zone.id);
+
+    const createRes = await request(app)
+      .post('/api/v1/delivery-runs')
+      .set('Authorization', admin.token)
+      .send({
+        branchId: admin.branchId,
+        courierId: courier.employeeId,
+        stops: [
+          { shipmentId: normal.id, deliveryZoneId: zoneNormal.body.zone.id },
+          { shipmentId: cod.id, deliveryZoneId: zoneCod.body.zone.id },
+        ],
+      });
+    expect(createRes.status).toBe(201);
+    created.runIds.push(createRes.body.run.id);
+    const runId = createRes.body.run.id as string;
+    const normalStop = createRes.body.run.stops.find((s: { shipmentId: string }) => s.shipmentId === normal.id).id;
+    const codStop = createRes.body.run.stops.find((s: { shipmentId: string }) => s.shipmentId === cod.id).id;
+
+    const deliverNormal = await request(app)
+      .patch(`/api/v1/delivery-stops/${normalStop}/complete`)
+      .set('Authorization', tokenFor(courier.user, courier.employeeId))
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        outcome: 'DELIVERED',
+        collectionMethod: 'CASH_NIO',
+        collectedNio: '120.00',
+        receivedByName: 'Receptor Normal',
+        latitude: 13.091,
+        longitude: -86.001,
+        proofPhotoUrl: '/api/v1/uploads/pod.jpg',
+        clientRecordedAt: new Date().toISOString(),
+        isOfflineSync: false,
+      });
+    expect(deliverNormal.status).toBe(200);
+    created.receiptIds.push(deliverNormal.body.stop.deliveryReceipt.id);
+
+    const deliverCod = await request(app)
+      .patch(`/api/v1/delivery-stops/${codStop}/complete`)
+      .set('Authorization', tokenFor(courier.user, courier.employeeId))
+      .send({
+        idempotencyKey: crypto.randomUUID(),
+        outcome: 'DELIVERED',
+        collectionMethod: 'CASH_NIO',
+        collectedNio: '375.00',
+        receivedByName: 'Receptor COD',
+        latitude: 13.091,
+        longitude: -86.001,
+        proofPhotoUrl: '/api/v1/uploads/pod.jpg',
+        clientRecordedAt: new Date().toISOString(),
+        isOfflineSync: false,
+      });
+    expect(deliverCod.status).toBe(200);
+    created.receiptIds.push(deliverCod.body.stop.deliveryReceipt.id);
+
+    const cashierAuth = tokenFor(cashier.user);
+    const open = await request(app).post('/api/v1/cash-sessions/open').set('Authorization', cashierAuth).send({ branchId: admin.branchId, openingCashNio: '100.00', openingCashUsd: '0.00' });
+    expect(open.status).toBe(201);
+    const sessionId = open.body.session.id as string;
+    created.sessionIds.push(sessionId);
+
+    const settle = await request(app).post(`/api/v1/delivery-runs/${runId}/settle`).set('Authorization', cashierAuth).send({ cashSessionId: sessionId });
+    expect(settle.status, JSON.stringify(settle.body)).toBe(200);
+    created.journalIds.push(settle.body.journalEntryId);
+
+    const entry = await prisma.journalEntry.findFirstOrThrow({
+      where: { sourceModule: 'COURIER_SETTLEMENT', sourceId: runId },
+      include: { lines: { include: { account: true } } },
+    });
+    const debit = entry.lines.filter((line) => line.debitBase.gt(0));
+    const credit = entry.lines.filter((line) => line.creditBase.gt(0));
+    expect(debit.find((line) => line.account.code === '1101.01')?.debitBase.toFixed(2)).toBe('495.00');
+    expect(credit.find((line) => line.account.code === '1103.01')?.creditBase.toFixed(2)).toBe('120.00');
+    expect(debit.find((line) => line.account.code === '1103.01')?.debitBase.toFixed(2)).toBe('20.00');
+    expect(credit.find((line) => line.account.code === '2103.01')?.creditBase.toFixed(2)).toBe('100.00');
+    expect(credit.find((line) => line.account.code === '4101.02')?.creditBase.toFixed(2)).toBe('200.00');
+    expect(credit.find((line) => line.account.code === '2102.01')?.creditBase.toFixed(2)).toBe('30.00');
+    expect(credit.find((line) => line.account.code === '4101.01')?.creditBase.toFixed(2)).toBe('65.00');
+    const totalDebit = debit.reduce((sum, line) => sum + Number(line.debitBase), 0);
+    const totalCredit = credit.reduce((sum, line) => sum + Number(line.creditBase), 0);
+    expect(totalDebit.toFixed(2)).toBe(totalCredit.toFixed(2));
   });
 });

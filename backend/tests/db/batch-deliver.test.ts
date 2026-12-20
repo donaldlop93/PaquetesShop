@@ -79,6 +79,37 @@ async function makeShipment(branchId: string, customerId: string, userId: string
   return shipment;
 }
 
+async function makeCodShipment(
+  branchId: string,
+  customerId: string,
+  userId: string,
+  opts: { totalBaseNio: string; paidBaseNio: string; codAmountNio: string; codCollectedNio: string },
+) {
+  const tag = suffix();
+  const shipment = await prisma.shipment.create({
+    data: {
+      idempotencyKey: crypto.randomUUID(),
+      trackingCode: `PJ-COD-BD-${tag}`.toUpperCase(),
+      branchId,
+      customerId,
+      modality: 'AIR',
+      declaredWeightLb: '2.0000',
+      description: 'Paquete lote COD',
+      exchangeRateUsed: '1.0000',
+      currency: 'NIO',
+      totalBaseNio: opts.totalBaseNio,
+      paidBaseNio: opts.paidBaseNio,
+      codAmountNio: opts.codAmountNio,
+      codCollectedNio: opts.codCollectedNio,
+      paymentMode: 'COD',
+      status: 'EN_BODEGA_JINOTEGA',
+      createdById: userId,
+    },
+  });
+  created.shipmentIds.push(shipment.id);
+  return shipment;
+}
+
 afterEach(async () => {
   if (created.receiptIds.length) {
     await prisma.deliveryReceiptShipment.deleteMany({ where: { deliveryReceiptId: { in: created.receiptIds } } });
@@ -184,5 +215,47 @@ describe('batch counter delivery', () => {
     const forbiddenBranch = await request(app).post('/api/v1/shipments/batch-deliver').set('Authorization', tokenFor(cashier, otherBranch.id)).send(body);
     expect(forbiddenBranch.status).toBe(403);
     expect(forbiddenBranch.body.error).toBe('BRANCH_FORBIDDEN');
+  });
+
+  it('rejects batch delivery of COD shipment not fully collected', async () => {
+    const branch = await makeBranch();
+    const cashier = await makeUser('CAJERO', [branch.id]);
+    const customer = await makeCustomer();
+    const cod = await makeCodShipment(branch.id, customer.id, cashier.id, {
+      totalBaseNio: '100.00',
+      paidBaseNio: '100.00',
+      codAmountNio: '50.00',
+      codCollectedNio: '0.00',
+    });
+    const auth = tokenFor(cashier, branch.id);
+    const response = await request(app).post('/api/v1/shipments/batch-deliver').set('Authorization', auth).send({
+      idempotencyKey: crypto.randomUUID(), customerId: customer.id, branchId: branch.id, shipmentIds: [cod.id], receivedByName: 'Receptor',
+    });
+    expect(response.status).toBe(422);
+    expect(response.body.error).toBe('COD_NOT_COLLECTED');
+    const updated = await prisma.shipment.findUniqueOrThrow({ where: { id: cod.id } });
+    expect(updated.status).toBe('EN_BODEGA_JINOTEGA');
+  });
+
+  it('delivers COD shipment fully paid at counter', async () => {
+    const branch = await makeBranch();
+    const cashier = await makeUser('CAJERO', [branch.id]);
+    const customer = await makeCustomer();
+    const cod = await makeCodShipment(branch.id, customer.id, cashier.id, {
+      totalBaseNio: '100.00',
+      paidBaseNio: '100.00',
+      codAmountNio: '50.00',
+      codCollectedNio: '50.00',
+    });
+    const auth = tokenFor(cashier, branch.id);
+    const response = await request(app).post('/api/v1/shipments/batch-deliver').set('Authorization', auth).send({
+      idempotencyKey: crypto.randomUUID(), customerId: customer.id, branchId: branch.id, shipmentIds: [cod.id], receivedByName: 'Receptor',
+    });
+    expect(response.status, JSON.stringify(response.body)).toBe(201);
+    expect(response.body.replayed).toBe(false);
+    expect(response.body.receipt.snapshot.codCollectedNio).toBe('50.00');
+    created.receiptIds.push(response.body.receipt.id);
+    const updated = await prisma.shipment.findUniqueOrThrow({ where: { id: cod.id } });
+    expect(updated.status).toBe('ENTREGADO');
   });
 });
