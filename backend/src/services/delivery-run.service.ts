@@ -335,7 +335,9 @@ export async function settleDeliveryRun(
     }
     const cashUsdBase = roundHalfUp(cashUsd.times(usdRate), 2);
 
-    let nonCodCollectedBase = toDecimal(0);
+    let nonCodCollectedNio = toDecimal(0);
+    let nonCodCollectedUsd = toDecimal(0);
+    let nonCodCollectedTransferNio = toDecimal(0);
     let nonCodDeliveryFees = toDecimal(0);
     let codDeliveryFees = toDecimal(0);
     let codLiability = toDecimal(0);
@@ -345,14 +347,14 @@ export async function settleDeliveryRun(
 
     for (const stop of delivered) {
       const shipment = stop.shipment;
-      const stopBase = roundHalfUp(
-        toDecimal(stop.collectedNio)
-          .plus(roundHalfUp(toDecimal(stop.collectedUsd).times(usdRate), 2))
-          .plus(toDecimal(stop.collectedTransferNio)),
-        2,
-      );
       if (shipment.paymentMode === 'COD') {
         hasCod = true;
+        const stopBase = roundHalfUp(
+          toDecimal(stop.collectedNio)
+            .plus(roundHalfUp(toDecimal(stop.collectedUsd).times(usdRate), 2))
+            .plus(toDecimal(stop.collectedTransferNio)),
+          2,
+        );
         const freightCollected = roundHalfUp(stopBase.minus(stop.codCollectedNio).minus(stop.deliveryFeeNio), 2);
         const taxNio =
           shipment.currency === 'USD'
@@ -372,10 +374,18 @@ export async function settleDeliveryRun(
         codFreightNet = codFreightNet.plus(roundHalfUp(freightCollected.minus(taxPortion), 2));
         codDeliveryFees = codDeliveryFees.plus(stop.deliveryFeeNio);
       } else {
-        nonCodCollectedBase = nonCodCollectedBase.plus(stopBase);
+        nonCodCollectedNio = nonCodCollectedNio.plus(stop.collectedNio);
+        nonCodCollectedUsd = nonCodCollectedUsd.plus(stop.collectedUsd);
+        nonCodCollectedTransferNio = nonCodCollectedTransferNio.plus(stop.collectedTransferNio);
         nonCodDeliveryFees = nonCodDeliveryFees.plus(stop.deliveryFeeNio);
       }
     }
+    const nonCodCollectedBase = roundHalfUp(
+      nonCodCollectedNio
+        .plus(roundHalfUp(nonCodCollectedUsd.times(usdRate), 2))
+        .plus(nonCodCollectedTransferNio),
+      2,
+    );
 
     const lines: JournalLineInput[] = [];
     if (cashNio.gt(0)) lines.push({ accountCode: '1101.01', debitBase: cashNio.toFixed(2), memo: 'Efectivo NIO recibido de ruta' });
