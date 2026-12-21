@@ -448,4 +448,92 @@ describe('api client', () => {
       cashSessionId: null,
     });
   });
+
+  it('lista planillas por sucursal y período, obtiene detalle y crea planilla', async () => {
+    const run = {
+      id: 'pr1',
+      branchId: 'b1',
+      periodCode: '2026-12',
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      totalGrossNio: '1000.00',
+      totalNetNio: '900.00',
+      totalInssEmpNio: '50.00',
+      totalInssPatNio: '200.00',
+      totalInatecNio: '15.00',
+      totalIrNio: '0.00',
+      journalEntryId: 'je1',
+      postedById: 'u1',
+      createdAt: '2026-12-31T12:00:00.000Z',
+      items: [],
+    };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ runs: [run] }))
+      .mockResolvedValueOnce(jsonResponse({ run }))
+      .mockResolvedValueOnce(jsonResponse({ run, replayed: false }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const runs = await api.listPayrollRuns('token-123', { branchId: 'b1', periodCode: '2026-12' });
+    expect(runs).toHaveLength(1);
+    expect(runs[0].id).toBe('pr1');
+
+    const detail = await api.getPayrollRun('token-123', 'pr 1');
+    expect(detail.periodCode).toBe('2026-12');
+
+    const created = await api.createPayrollRun('token-123', {
+      branchId: 'b1',
+      periodCode: '2026-12',
+      commissions: [{ employeeId: 'e1', amountNio: '150.00' }],
+      otherDeductions: [{ employeeId: 'e1', amountNio: '25.00' }],
+    });
+    expect(created.run.id).toBe('pr1');
+    expect(created.replayed).toBe(false);
+
+    const calls = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(calls[0][0]).toBe('/api/v1/hr/payroll-runs?branchId=b1&periodCode=2026-12');
+    expect(calls[0][1].method).toBe('GET');
+    expect(new Headers(calls[0][1].headers).get('Authorization')).toBe('Bearer token-123');
+    expect(calls[1][0]).toBe('/api/v1/hr/payroll-runs/pr%201');
+    expect(calls[1][1].method).toBe('GET');
+    expect(calls[2][0]).toBe('/api/v1/hr/payroll-runs');
+    expect(calls[2][1].method).toBe('POST');
+    expect(new Headers(calls[2][1].headers).get('Authorization')).toBe('Bearer token-123');
+    expect(JSON.parse(String(calls[2][1].body))).toEqual({
+      branchId: 'b1',
+      periodCode: '2026-12',
+      commissions: [{ employeeId: 'e1', amountNio: '150.00' }],
+      otherDeductions: [{ employeeId: 'e1', amountNio: '25.00' }],
+    });
+  });
+
+  it('descarga boleta de planilla como Blob con bearer token', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(new Blob(['%PDF-1.3'], { type: 'application/pdf' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/pdf' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const blob = await api.downloadPayrollPayslip('token-123', 'pr 1', 'it 2');
+
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.type).toBe('application/pdf');
+    expect(await blob.text()).toBe('%PDF-1.3');
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('/api/v1/hr/payroll-runs/pr%201/items/it%202/payslip.pdf');
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer token-123');
+  });
+
+  it('mapea error de boleta de planilla a ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(jsonResponse({ error: 'PAYROLL_ITEM_NOT_FOUND' }, 404)),
+    );
+
+    await expect(api.downloadPayrollPayslip('token-123', 'pr1', 'it1')).rejects.toEqual(
+      new ApiError(404, 'PAYROLL_ITEM_NOT_FOUND'),
+    );
+  });
 });

@@ -920,6 +920,55 @@ export interface PayableListQuery {
   limit?: number;
 }
 
+export interface PayrollRunItem {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  baseSalaryNio: string;
+  commissionsNio: string;
+  grossIncomeNio: string;
+  inssEmployeeNio: string;
+  irTaxNio: string;
+  employeeReceivableDeductionNio: string;
+  otherDeductionsNio: string;
+  netPayNio: string;
+  inssEmployerNio: string;
+  inatecNio: string;
+  vacationProvNio: string;
+  aguinaldoProvNio: string;
+  severanceProvNio: string;
+}
+
+export interface PayrollRun {
+  id: string;
+  branchId: string;
+  periodCode: string;
+  startDate: string;
+  endDate: string;
+  totalGrossNio: string;
+  totalNetNio: string;
+  totalInssEmpNio: string;
+  totalInssPatNio: string;
+  totalInatecNio: string;
+  totalIrNio: string;
+  journalEntryId: string | null;
+  postedById: string;
+  createdAt: string;
+  items: PayrollRunItem[];
+}
+
+export interface PayrollAdjustmentInput {
+  employeeId: string;
+  amountNio: string;
+}
+
+export interface CreatePayrollRunInput {
+  branchId?: string;
+  periodCode: string;
+  commissions?: PayrollAdjustmentInput[];
+  otherDeductions?: PayrollAdjustmentInput[];
+}
+
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
@@ -1318,6 +1367,41 @@ export const api = {
   getBenefitsPreview(token: string, employeeId: string, asOfDate?: string): Promise<{ preview: BenefitsPreview }> {
     const query = asOfDate ? `?asOfDate=${encodeURIComponent(asOfDate)}` : '';
     return request(`/api/v1/hr/employees/${encodeURIComponent(employeeId)}/benefits-preview${query}`, { method: 'GET' }, token);
+  },
+  listPayrollRuns(
+    token: string,
+    query: { branchId?: string; periodCode?: string } = {},
+  ): Promise<PayrollRun[]> {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) if (value) params.set(key, value);
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    return request<{ runs: PayrollRun[] }>(`/api/v1/hr/payroll-runs${suffix}`, { method: 'GET' }, token).then(
+      (body) => body.runs,
+    );
+  },
+  getPayrollRun(token: string, id: string): Promise<PayrollRun> {
+    return request<{ run: PayrollRun }>(
+      `/api/v1/hr/payroll-runs/${encodeURIComponent(id)}`,
+      { method: 'GET' },
+      token,
+    ).then((body) => body.run);
+  },
+  createPayrollRun(
+    token: string,
+    input: CreatePayrollRunInput,
+  ): Promise<{ run: PayrollRun; replayed: boolean }> {
+    return post('/api/v1/hr/payroll-runs', token, input);
+  },
+  async downloadPayrollPayslip(token: string, runId: string, itemId: string): Promise<Blob> {
+    const response = await fetch(
+      `/api/v1/hr/payroll-runs/${encodeURIComponent(runId)}/items/${encodeURIComponent(itemId)}/payslip.pdf`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new ApiError(response.status, data?.error ?? 'REQUEST_FAILED');
+    }
+    return response.blob();
   },
   listCustomers(token: string, search?: string): Promise<{ customers: Customer[]; total: number }> {
     const query = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : '';
