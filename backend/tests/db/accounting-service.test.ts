@@ -163,6 +163,67 @@ describe('postJournalEntry', () => {
     expect(period?.status).toBe('OPEN');
   });
 
+  it('uses the highest existing entry suffix when the sequence has gaps', async () => {
+    const { branchId, userId } = await setupBranchAndUser();
+    created.periodCodes.push('2099-11');
+    await prisma.accountingPeriod.create({
+      data: {
+        periodCode: '2099-11',
+        startDate: new Date(Date.UTC(2099, 10, 1)),
+        endDate: new Date(Date.UTC(2099, 10, 30)),
+        status: 'OPEN',
+      },
+    });
+    const [debitAccount, creditAccount] = await Promise.all([
+      prisma.account.findUniqueOrThrow({ where: { code: '1101.01' } }),
+      prisma.account.findUniqueOrThrow({ where: { code: '4101.02' } }),
+    ]);
+    await prisma.journalEntry.create({
+      data: {
+        entryNumber: 'AS-209911-0005',
+        entryDate: new Date(Date.UTC(2099, 10, 10)),
+        periodCode: '2099-11',
+        branchId,
+        sourceModule: 'TEST',
+        sourceId: 'gap-seed',
+        description: 'gap seed',
+        createdById: userId,
+        lines: {
+          create: [
+            {
+              accountId: debitAccount.id,
+              currency: 'NIO',
+              amountOriginal: '100.00',
+              exchangeRate: '1.0000',
+              debitBase: '100.00',
+              creditBase: '0.00',
+            },
+            {
+              accountId: creditAccount.id,
+              currency: 'NIO',
+              amountOriginal: '100.00',
+              exchangeRate: '1.0000',
+              debitBase: '0.00',
+              creditBase: '100.00',
+            },
+          ],
+        },
+      },
+    });
+
+    const entry = await postJournalEntry(prisma, {
+      entryDate: '2099-11-15',
+      branchId,
+      sourceModule: 'TEST',
+      sourceId: 'gap-next',
+      description: 'Después de un hueco',
+      createdById: userId,
+      lines: balancedLines,
+    });
+
+    expect(entry.entryNumber).toBe('AS-209911-0006');
+  });
+
   it('balances a residual of exactly 0.05 against 5301.02 and rejects 0.06', async () => {
     const { branchId, userId } = await setupBranchAndUser();
     created.periodCodes.push('2099-02', '2099-03');

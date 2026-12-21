@@ -159,8 +159,19 @@ async function ensureOpenPeriod(tx: Prisma.TransactionClient, periodCode: string
 
 async function nextEntryNumber(tx: Prisma.TransactionClient, periodCode: string): Promise<string> {
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`journal-entry:${periodCode}`}))::text AS lock`;
-  const count = await tx.journalEntry.count({ where: { periodCode } });
-  const next = String(count + 1).padStart(4, '0');
+  const existing = await tx.journalEntry.findMany({
+    where: { periodCode },
+    select: { entryNumber: true },
+  });
+  let maxSuffix = 0;
+  for (const row of existing) {
+    const match = /-(\d+)$/.exec(row.entryNumber);
+    if (match) {
+      const suffix = Number.parseInt(match[1], 10);
+      if (suffix > maxSuffix) maxSuffix = suffix;
+    }
+  }
+  const next = String(maxSuffix + 1).padStart(4, '0');
   return `AS-${periodCode.replace('-', '')}-${next}`;
 }
 
