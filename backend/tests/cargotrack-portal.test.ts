@@ -16,6 +16,7 @@ import { createPortalLogger, redactSensitiveText, sanitizeLogMetadata } from '..
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, 'fixtures', 'cargotrack-portal', name), 'utf8');
 const listHtml = fixture('warehouse-list.html');
 const detailHtml = fixture('warehouse-detail.html');
+const realStructureDetailHtml = fixture('warehouse-detail-real-structure.html');
 const malformedHtml = fixture('malformed.html');
 
 const baseConfig = (overrides: Partial<CargoTrackPortalConfig> = {}): CargoTrackPortalConfig => ({
@@ -115,6 +116,22 @@ describe('CargoTrack portal parser', () => {
         { date: '12/19/2026', time: '09:05', location: 'MIA', description: 'Synthetic warehouse movement' },
       ],
       status: 'Available',
+    });
+  });
+
+  it('parses the portal input/table detail layout with headerless tracking events', () => {
+    expect(parseWarehouseDetailHtml(realStructureDetailHtml)).toEqual({
+      trackingNumber: 'SYNTH-TRK-0001',
+      consignee: 'Synthetic Consignee One',
+      reference: 'SYNTH-REF-01',
+      pieces: 1,
+      weightLb: 8.25,
+      dimensions: '10x8x6',
+      events: [
+        { date: '12/18/2026', time: '16:27', location: 'MIA', description: 'Received' },
+        { date: '12/19/2026', time: '09:05', location: 'MIA', description: 'Synthetic warehouse movement' },
+      ],
+      status: 'On Hand',
     });
   });
 

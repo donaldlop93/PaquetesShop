@@ -188,6 +188,69 @@ export function parseWarehouseListHtml(html: string): WarehouseRow[] {
   throw new CargoTrackPortalParseError('warehouse table not found');
 }
 
+function extractInputValue(html: string, name: string): string | null {
+  for (const match of html.matchAll(/<input\b[^>]*>/gi)) {
+    const tag = match[0];
+    const nameMatch = tag.match(/\bname\s*=\s*["']([^"']+)["']/i);
+    if (!nameMatch || nameMatch[1].toLowerCase() !== name.toLowerCase()) continue;
+    const valueMatch = tag.match(/\bvalue\s*=\s*["']([^"']*)["']/i);
+    const value = stripTags(valueMatch?.[1] ?? '');
+    if (value) return value;
+  }
+  return null;
+}
+
+interface DetailSummary {
+  pieces: number | null;
+  weightLb: number | null;
+  dimensions: string | null;
+  status: string;
+}
+
+function findDetailSummary(tables: ParsedTable[]): DetailSummary | null {
+  for (const table of tables) {
+    for (let index = 0; index < table.rows.length; index += 1) {
+      const headers = table.rows[index].cells.map((cell) => cell.text);
+      const piecesCol = findColumn(headers, ['pieces', 'piezas']);
+      const dimensionsCol = findColumn(headers, ['dims', 'dimensions', 'dimensiones']);
+      const weightCol = findColumn(headers, ['weight', 'peso']);
+      const statusCol = findColumn(headers, ['status', 'estado']);
+      if (piecesCol < 0 || weightCol < 0 || (dimensionsCol < 0 && statusCol < 0)) continue;
+      const row = table.rows.slice(index + 1).find((candidate) => candidate.cells.some((cell) => cell.text));
+      if (!row) continue;
+      return {
+        pieces: parseIntegerOrNull(cellAt(row, piecesCol)?.text ?? ''),
+        weightLb: parseNumericOrNull(cellAt(row, weightCol)?.text ?? ''),
+        dimensions: dimensionsCol >= 0 ? cellAt(row, dimensionsCol)?.text || null : null,
+        status: statusCol >= 0 ? cellAt(row, statusCol)?.text ?? '' : '',
+      };
+    }
+  }
+  return null;
+}
+
+function findHeaderlessEvents(tables: ParsedTable[]): WarehouseEvent[] | null {
+  const datePattern = /^\d{1,2}\/\d{1,2}\/\d{2,4}$/;
+  const timePattern = /^\d{1,2}:\d{2}$/;
+  for (const table of tables) {
+    const parsed: WarehouseEvent[] = [];
+    for (const row of table.rows) {
+      if (row.cells.length < 4) continue;
+      const date = row.cells[0].text;
+      const time = row.cells[1].text;
+      if (!datePattern.test(date) || !timePattern.test(time)) continue;
+      parsed.push({
+        date,
+        time,
+        location: row.cells[2].text,
+        description: row.cells[3].text,
+      });
+    }
+    if (parsed.length > 0) return parsed;
+  }
+  return null;
+}
+
 const DETAIL_LABELS = {
   trackingNumber: ['tracking number', 'tracking', 'tracking no', 'tracking #', 'guia', 'numero de rastreo'],
   consignee: ['consignee', 'consignee name', 'destinatario'],
@@ -262,10 +325,13 @@ export function parseWarehouseDetailHtml(html: string): WarehouseDetail {
     }
   }
 
-  const trackingNumber = labels.get('trackingNumber') ?? null;
-  const consignee = labels.get('consignee') ?? null;
-  const reference = labels.get('reference') ?? null;
-  const status = labels.get('status') ?? findStatusOutsideTables(html) ?? '';
+  const summary = findDetailSummary(tables);
+  if (events === null) events = findHeaderlessEvents(tables);
+
+  const trackingNumber = extractInputValue(html, 'tracking_number') ?? labels.get('trackingNumber') ?? null;
+  const consignee = extractInputValue(html, 'consignee') ?? labels.get('consignee') ?? null;
+  const reference = extractInputValue(html, 'reference') ?? labels.get('reference') ?? null;
+  const status = labels.get('status') ?? summary?.status ?? findStatusOutsideTables(html) ?? '';
 
   if (events === null && !trackingNumber && !consignee && !reference) {
     throw new CargoTrackPortalParseError('warehouse detail structure not found');
@@ -276,9 +342,9 @@ export function parseWarehouseDetailHtml(html: string): WarehouseDetail {
     trackingNumber,
     consignee,
     reference,
-    pieces: parseIntegerOrNull(labels.get('pieces') ?? ''),
-    weightLb: parseNumericOrNull(labels.get('weightLb') ?? ''),
-    dimensions: labels.get('dimensions') ?? null,
+    pieces: parseIntegerOrNull(labels.get('pieces') ?? '') ?? summary?.pieces ?? null,
+    weightLb: parseNumericOrNull(labels.get('weightLb') ?? '') ?? summary?.weightLb ?? null,
+    dimensions: labels.get('dimensions') ?? summary?.dimensions ?? null,
     events,
     status: status.trim(),
   });
