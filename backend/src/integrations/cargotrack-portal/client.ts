@@ -208,6 +208,8 @@ export function createCargoTrackPortalClient(
 
   return {
     async searchWarehouse(params: SearchWarehouseParams = {}) {
+      if (!config.enabled) return failure('CARGOTRACK_PORTAL_DISABLED');
+      if (!config.cookie.trim()) return failure('CARGOTRACK_PORTAL_NOT_CONFIGURED');
       if (params.offset !== undefined && (!Number.isInteger(params.offset) || params.offset < 0)) {
         return failure('CARGOTRACK_PORTAL_INVALID_INPUT');
       }
@@ -242,6 +244,8 @@ export function createCargoTrackPortalClient(
     },
 
     async getWarehouseDetail(id: string | number) {
+      if (!config.enabled) return failure('CARGOTRACK_PORTAL_DISABLED');
+      if (!config.cookie.trim()) return failure('CARGOTRACK_PORTAL_NOT_CONFIGURED');
       const value = String(id ?? '').trim();
       if (!value) return failure('CARGOTRACK_PORTAL_INVALID_INPUT');
       const base = validatePortalEndpointSafe(config);
@@ -278,10 +282,43 @@ export interface PortalTopLevelOptions {
   deps?: CargoTrackPortalClientDeps;
 }
 
+interface CachedPortalClient {
+  config: CargoTrackPortalConfig;
+  deps: CargoTrackPortalClientDeps | undefined;
+  client: CargoTrackPortalClient;
+}
+
+const topLevelClients: CachedPortalClient[] = [];
+
+function sameConfig(a: CargoTrackPortalConfig, b: CargoTrackPortalConfig): boolean {
+  return (
+    a.enabled === b.enabled &&
+    a.baseUrl === b.baseUrl &&
+    a.cookie === b.cookie &&
+    a.timeoutMs === b.timeoutMs &&
+    a.minIntervalMs === b.minIntervalMs &&
+    a.maxAttempts === b.maxAttempts &&
+    a.retryBaseDelayMs === b.retryBaseDelayMs
+  );
+}
+
+function sameDeps(a: CargoTrackPortalClientDeps | undefined, b: CargoTrackPortalClientDeps | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.fetchImpl === b.fetchImpl && a.sleep === b.sleep && a.now === b.now && a.logger === b.logger;
+}
+
 function clientFromOptions(options: PortalTopLevelOptions): CargoTrackPortalClient | CargoTrackPortalError {
   try {
     const config = options.config ?? loadCargoTrackPortalConfig();
-    return createCargoTrackPortalClient(config, options.deps);
+    const existing = topLevelClients.find(
+      (entry) => sameConfig(entry.config, config) && sameDeps(entry.deps, options.deps),
+    );
+    if (existing) return existing.client;
+    const client = createCargoTrackPortalClient(config, options.deps);
+    topLevelClients.push({ config, deps: options.deps, client });
+    if (topLevelClients.length > 8) topLevelClients.shift();
+    return client;
   } catch {
     return failure('CARGOTRACK_PORTAL_INVALID_CONFIG');
   }

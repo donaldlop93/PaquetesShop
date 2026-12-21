@@ -82,7 +82,7 @@ describe('CargoTrack HAR analyzer', () => {
             {
               request: {
                 method: 'GET',
-                url: 'https://gc.cargotrack.net/appl2.0/agent/whs.asp?token=query-secret&offset=15',
+                url: 'https://gc.cargotrack.net/appl2.0/agent/whs.asp?token=query-secret&access_token=access-secret&csrf_token=csrf-query-secret&offset=15',
                 headers: [
                   { name: 'Cookie', value: 'SYNTH_COOKIE=request-secret' },
                   { name: 'Authorization', value: 'Bearer bearer-secret' },
@@ -131,6 +131,8 @@ describe('CargoTrack HAR analyzer', () => {
       expect(output).not.toContain('response-secret');
       expect(output).not.toContain('post-secret');
       expect(output).not.toContain('query-secret');
+      expect(output).not.toContain('access-secret');
+      expect(output).not.toContain('csrf-query-secret');
       expect(output).toContain('[REDACTED]');
       expect(output).toContain('fetch(');
       expect(output).toContain('urllib.request');

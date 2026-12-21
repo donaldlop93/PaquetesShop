@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const SENSITIVE_HEADER = /^(?:authorization|cookie|set-cookie|x-csrf-token|proxy-authorization)$/i;
-const SENSITIVE_QUERY = /^(?:token|key|api_key|apikey|session|sessionid|auth|cookie|password|pwd)$/i;
+const SENSITIVE_QUERY = /(?:token|secret|session|auth|csrf|cookie|passw|pwd|key)/i;
 const STATIC_EXT = /\.(?:js|mjs|cjs|css|png|jpe?g|gif|svg|ico|woff2?|ttf|eot|map|webp|avif)$/i;
 const STATIC_MIME = /^(?:application\/javascript|text\/javascript|text\/css|image\/|font\/)/i;
 

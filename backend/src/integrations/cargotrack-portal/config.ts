@@ -61,9 +61,12 @@ export function loadCargoTrackPortalConfig(env: NodeJS.ProcessEnv = process.env)
     CARGOTRACK_PORTAL_COOKIE: env.CARGOTRACK_PORTAL_COOKIE,
   });
   const enabled = (raw.CARGOTRACK_PORTAL_FALLBACK_ENABLED ?? 'false').trim().toLowerCase() === 'true';
+  const baseUrl = enabled
+    ? normalizePortalBaseUrl(raw.CARGOTRACK_PORTAL_BASE_URL)
+    : (raw.CARGOTRACK_PORTAL_BASE_URL ?? DEFAULT_PORTAL_BASE_URL).trim() || DEFAULT_PORTAL_BASE_URL;
   return {
     enabled,
-    baseUrl: normalizePortalBaseUrl(raw.CARGOTRACK_PORTAL_BASE_URL),
+    baseUrl,
     cookie: (raw.CARGOTRACK_PORTAL_COOKIE ?? '').trim(),
     timeoutMs: DEFAULT_PORTAL_TIMEOUT_MS,
     minIntervalMs: DEFAULT_PORTAL_MIN_INTERVAL_MS,

@@ -3,7 +3,9 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createCargoTrackPortalClient,
+  getWarehouseDetail,
   loadCargoTrackPortalConfig,
+  searchWarehouse,
   parseWarehouseDetailHtml,
   parseWarehouseListHtml,
   type CargoTrackPortalConfig,
@@ -44,12 +46,33 @@ describe('CargoTrack portal config', () => {
     expect(enabled.enabled).toBe(true);
     expect(enabled.cookie).toBe('SYNTH_COOKIE=synthetic-value');
 
-    expect(() => loadCargoTrackPortalConfig({ CARGOTRACK_PORTAL_BASE_URL: 'http://gc.cargotrack.net' })).toThrow(
-      /CARGOTRACK_PORTAL_INVALID_CONFIG/,
+    expect(() =>
+      loadCargoTrackPortalConfig({
+        CARGOTRACK_PORTAL_FALLBACK_ENABLED: 'true',
+        CARGOTRACK_PORTAL_BASE_URL: 'http://gc.cargotrack.net',
+      }),
+    ).toThrow(/CARGOTRACK_PORTAL_INVALID_CONFIG/);
+    expect(() =>
+      loadCargoTrackPortalConfig({
+        CARGOTRACK_PORTAL_FALLBACK_ENABLED: 'true',
+        CARGOTRACK_PORTAL_BASE_URL: 'https://evil.example',
+      }),
+    ).toThrow(/CARGOTRACK_PORTAL_INVALID_CONFIG/);
+
+    const disabled = loadCargoTrackPortalConfig({ CARGOTRACK_PORTAL_BASE_URL: 'http://invalid.example' });
+    expect(disabled.enabled).toBe(false);
+    expect(disabled.baseUrl).toBe('http://invalid.example');
+  });
+
+  it('top-level disabled call with invalid URL returns DISABLED without network', async () => {
+    const fakeFetch = vi.fn() as unknown as typeof fetch;
+    const config = baseConfig({ enabled: false, baseUrl: 'http://invalid.example', cookie: '' });
+    const result = await searchWarehouse(
+      { trackingNumber: 'SYNTH-TRK-0001' },
+      { config, deps: { fetchImpl: fakeFetch, sleep: noSleep } },
     );
-    expect(() => loadCargoTrackPortalConfig({ CARGOTRACK_PORTAL_BASE_URL: 'https://evil.example' })).toThrow(
-      /CARGOTRACK_PORTAL_INVALID_CONFIG/,
-    );
+    expect(result).toEqual({ ok: false, error: 'CARGOTRACK_PORTAL_DISABLED' });
+    expect(fakeFetch).not.toHaveBeenCalled();
   });
 });
 
@@ -265,6 +288,42 @@ describe('CargoTrack portal client', () => {
     const [first, second] = await Promise.all([
       client.searchWarehouse({ trackingNumber: 'SYNTH-TRK-0001' }),
       client.searchWarehouse({ trackingNumber: 'SYNTH-TRK-0002' }),
+    ]);
+    expect(first.ok).toBe(true);
+    expect(second.ok).toBe(true);
+    expect(maxActive).toBe(1);
+    expect(starts).toEqual([0, 1500]);
+    expect(sleeps).toEqual([1500]);
+  });
+
+  it('top-level concurrent calls share one scheduler and keep minimum spacing', async () => {
+    let clock = 0;
+    const sleeps: number[] = [];
+    const starts: number[] = [];
+    let active = 0;
+    let maxActive = 0;
+    const fakeFetch = vi.fn(async (input: unknown) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      starts.push(clock);
+      await Promise.resolve();
+      active -= 1;
+      const url = String(input);
+      return new Response(url.includes('whs_detail.asp') ? detailHtml : listHtml, { status: 200 });
+    }) as unknown as typeof fetch;
+    const config = baseConfig({ minIntervalMs: 1500 });
+    const deps = {
+      fetchImpl: fakeFetch,
+      now: () => clock,
+      sleep: async (ms: number) => {
+        sleeps.push(ms);
+        clock += ms;
+      },
+    };
+
+    const [first, second] = await Promise.all([
+      searchWarehouse({ trackingNumber: 'SYNTH-TRK-0001' }, { config, deps }),
+      getWarehouseDetail('900001', { config, deps }),
     ]);
     expect(first.ok).toBe(true);
     expect(second.ok).toBe(true);
