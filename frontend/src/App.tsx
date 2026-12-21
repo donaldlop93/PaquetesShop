@@ -306,6 +306,7 @@ export function App() {
               token={session.token}
               role={session.user.role}
               branchId={activeBranchId}
+              branchName={currentBranch ? `${currentBranch.code} · ${currentBranch.name}` : 'la sucursal'}
               currentEmployeeId={session.user.employeeId ?? null}
               onUnauthorized={handleUnauthorized}
             />

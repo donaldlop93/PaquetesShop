@@ -19,8 +19,9 @@ import {
   type AttendanceOfflineStore,
   type PendingAttendance,
 } from '../lib/attendance-offline';
+import { PayrollPanel } from './PayrollPanel';
 
-type Tab = 'attendance' | 'leave' | 'employees' | 'benefits';
+type Tab = 'attendance' | 'leave' | 'employees' | 'benefits' | 'payroll';
 
 const ERROR_MESSAGES: Record<string, string> = {
   UNAUTHENTICATED: 'Tu sesión expiró. Inicia sesión nuevamente.',
@@ -71,12 +72,14 @@ export function HrView({
   token,
   role,
   branchId,
+  branchName,
   currentEmployeeId,
   onUnauthorized,
 }: {
   token: string;
   role: string;
   branchId: string;
+  branchName: string;
   currentEmployeeId: string | null;
   onUnauthorized: () => void;
 }) {
@@ -221,6 +224,9 @@ export function HrView({
         <button type="button" role="tab" aria-selected={tab === 'leave'} className={`tab-button ${tab === 'leave' ? 'active' : ''}`} onClick={() => setTab('leave')}>Permisos</button>
         {isSupervisor && (
           <button type="button" role="tab" aria-selected={tab === 'employees'} className={`tab-button ${tab === 'employees' ? 'active' : ''}`} onClick={() => setTab('employees')}>Empleados</button>
+        )}
+        {isSupervisor && (
+          <button type="button" role="tab" aria-selected={tab === 'payroll'} className={`tab-button ${tab === 'payroll' ? 'active' : ''}`} onClick={() => setTab('payroll')}>Planilla</button>
         )}
         <button type="button" role="tab" aria-selected={tab === 'benefits'} className={`tab-button ${tab === 'benefits' ? 'active' : ''}`} onClick={() => setTab('benefits')}>Prestaciones</button>
       </div>
@@ -458,6 +464,17 @@ export function HrView({
             </div>
           )}
         </section>
+      )}
+
+      {tab === 'payroll' && isSupervisor && (
+        <PayrollPanel
+          token={token}
+          branchId={branchId}
+          branchName={branchName}
+          onUnauthorized={onUnauthorized}
+          onError={setError}
+          onNotice={notify}
+        />
       )}
 
       {tab === 'benefits' && (
