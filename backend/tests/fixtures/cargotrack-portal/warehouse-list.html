@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head><title>CargoTrack Synthetic Warehouse Search</title></head>
+<body>
+  <h1>Warehouse Search</h1>
+  <form method="post" action="whs.asp">
+    <input name="warehouse_id" />
+    <input name="tracking_number" />
+    <input name="shipper" />
+    <input name="reference" />
+    <input name="consignee" />
+    <input name="total_pieces" />
+    <input name="onhand" />
+  </form>
+  <table class="results" border="1">
+    <tr>
+      <th>Warehouse ID</th>
+      <th>Date</th>
+      <th>Consignee</th>
+      <th>Pieces</th>
+      <th>Weight (lb)</th>
+      <th>Chargeable Weight</th>
+      <th>Volume</th>
+      <th>Value</th>
+    </tr>
+    <tr>
+      <td><a href="whs_detail.asp?id=900001">900001</a></td>
+      <td>12/18/2026</td>
+      <td>Synthetic Consignee One</td>
+      <td>1</td>
+      <td>8.3</td>
+      <td>8.5</td>
+      <td>0.75</td>
+      <td>125.50</td>
+    </tr>
+    <tr>
+      <td><a href="whs_detail.asp?id=900002">900002</a></td>
+      <td>12/19/2026</td>
+      <td>Synthetic Consignee Two</td>
+      <td>3</td>
+      <td>1,200.25</td>
+      <td>1,205.00</td>
+      <td>N/A</td>
+      <td>C$ 2,400.00</td>
+    </tr>
+  </table>
+  <div class="pagination">
+    <a href="whs.asp?offset=15">Next</a>
+  </div>
+</body>
+</html>
