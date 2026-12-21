@@ -388,7 +388,7 @@ describe('payment routes', () => {
     const overdueLedger = await prisma.customerLedgerEntry.findFirstOrThrow({ where: { paymentId: credit2.body.payment.id } });
     await prisma.customerLedgerEntry.update({
       where: { id: overdueLedger.id },
-      data: { dueDate: new Date(Date.now() - 86400000), status: 'OVERDUE' },
+      data: { dueDate: new Date(Date.UTC(2020, 0, 1)), status: 'OVERDUE' },
     });
 
     const shipment3 = await createShipment(auth, branch.id, customer.id, '1');
@@ -593,7 +593,7 @@ describe('payment routes', () => {
     const newerLedger = await createCredit(newerShipment.id, newerShipment.totalBaseNio);
     await prisma.customerLedgerEntry.update({
       where: { id: olderLedger.id },
-      data: { dueDate: new Date(Date.now() - 86400000), status: 'OVERDUE' },
+      data: { dueDate: new Date(Date.UTC(2020, 0, 1)), status: 'OVERDUE' },
     });
 
     const settleNewer = await request(app)

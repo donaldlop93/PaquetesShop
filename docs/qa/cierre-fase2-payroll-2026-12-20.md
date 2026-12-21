@@ -12,7 +12,7 @@ Fecha: 2026-12-20
 
 ## Evidencia ejecutada
 
-- Backend: 55 archivos / 307 tests. **306 PASS, 1 FAIL** preexistente (`payment-routes` crédito vencido, ajeno a planilla — ver §Riesgos).
+- Backend: 55 archivos / 307 tests. **307 PASS** tras corregir fechas deterministas del test de crédito vencido de `payment-routes` (ajeno a lógica de planilla).
 - Payroll en verde: `payroll-routes.test.ts` 10/10, `mitrab.test.ts` 6/6, `schema-finance.test.ts` 10/10, `pdf.test.ts` 1/1, `seed.test.ts` 3/3.
 - Frontend: 5 archivos / 46 tests PASS.
 - Backend `tsc --noEmit` (typecheck): OK.
@@ -94,7 +94,7 @@ Con deducciones adicionales (`otherDeductions` 500.00 + CxC 1 000.00):
 
 ## Riesgos menores / seguimiento
 
-- 1 test backend preexistente en rojo, ajeno a planilla: `payment-routes > handles partial payment with credit …` falla por ventana horaria (`dueDate = Date.now() − 86400000` vs `dateOnlyToUtcDate(nicaraguaToday())`); entre 18:00 y 24:00 hora Nicaragua el vencimiento no se detecta. Archivos de pagos sin cambios desde el cierre COD.
+- Test backend preexistente corregido en esta rama: `payment-routes > handles partial payment with credit …` usaba `dueDate = new Date(Date.now() − 86400000)`, dependiente de la ventana horaria frente a `dateOnlyToUtcDate(nicaraguaToday())`; entre 18:00 y 24:00 hora Nicaragua el vencimiento no se detectaba. Se fijó una fecha pasada determinista (`Date.UTC(2020, 0, 1)`) en `payment-routes.test.ts`; lógica de pagos sin cambios.
 - Bug latente preexistente en `accounting.service.ts` `nextEntryNumber` (usa `count + 1` en vez de `max + 1`); produce colisión de `entryNumber` solo con base de prueba sucia (huecos en numeración). No se observa en base limpia.
 - Frontend bundle > 500 kB tras minificación (557.93 kB, creció por `PayrollPanel`); no bloquea; considerar code splitting.
 - Aviso de deprecación de `package.json#prisma` (Prisma 7) en `prisma validate`/`migrate status`; no bloquea.
