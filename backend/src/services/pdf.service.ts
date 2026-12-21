@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import type { SerializedPayrollItem } from './payroll.service.js';
 
 function drawCompanyLogo(doc: PDFKit.PDFDocument, x: number, y: number, size: number) {
   const cx = x + size / 2;
@@ -104,6 +105,124 @@ export function generateShipmentPdf(input: ShipmentPdfInput): Promise<Buffer> {
       ['Saldo pendiente', `C$ ${balance}`],
     ];
     for (const [label, value] of moneyRows) {
+      doc.fillColor('#374151').fontSize(10).font('Helvetica').text(label, { continued: true, width: 300 });
+      doc.fillColor('#0B1F3A').font('Helvetica-Bold').text(`  ${value}`);
+      doc.moveDown(0.25);
+    }
+
+    doc.moveDown(1.2);
+    doc.fillColor('#5B6B80').fontSize(8).font('Helvetica').text(`Generado: ${new Date().toISOString()}`);
+    doc.end();
+  });
+}
+
+export interface PayslipPdfInput {
+  brandName?: string;
+  branch: { code: string; name: string };
+  periodCode: string;
+  startDate: string;
+  endDate: string;
+  employee: {
+    id: string;
+    fullName: string;
+    nationalId?: string | null;
+    inssNumber?: string | null;
+    jobTitle?: string | null;
+  };
+  item: SerializedPayrollItem;
+  totals: { gross: string; net: string; employer: string; provisions: string };
+}
+
+export function generatePayslipPdf(input: PayslipPdfInput): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument({ size: 'LETTER', margin: 48 });
+    const chunks: Buffer[] = [];
+    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+
+    const brand = input.brandName ?? process.env.BRAND_NAME ?? 'Paquetes Jinotega';
+    const money = (value: string) => `C$ ${value}`;
+
+    drawCompanyLogo(doc, 48, 42, 48);
+    doc.fillColor('#0B1F3A').fontSize(20).font('Helvetica-Bold').text(brand, 104, 48);
+    doc.fillColor('#5B6B80').fontSize(9).font('Helvetica').text('Boleta de pago interna - no es factura electronica DGI.', 104, 74, { width: 420 });
+    doc.x = 48;
+    doc.y = 110;
+    doc.moveDown(0.6);
+    doc.fillColor('#0B1F3A').fontSize(15).font('Helvetica-Bold').text('Boleta de pago');
+    doc.moveDown(0.8);
+
+    const headerRows: Array<[string, string]> = [
+      ['Sucursal', `${input.branch.code} - ${input.branch.name}`],
+      ['Periodo', `${input.periodCode} (${input.startDate} a ${input.endDate})`],
+      ['Empleado', input.employee.fullName],
+      ['Cedula', input.employee.nationalId ?? '-'],
+      ['INSS', input.employee.inssNumber ?? '-'],
+      ['Cargo', input.employee.jobTitle ?? '-'],
+    ];
+    for (const [label, value] of headerRows) {
+      doc.fillColor('#5B6B80').fontSize(9).font('Helvetica').text(`${label}:`, { continued: true, width: 140 });
+      doc.fillColor('#111827').fontSize(10).font('Helvetica-Bold').text(` ${value}`);
+      doc.moveDown(0.25);
+    }
+
+    doc.moveDown(0.8);
+    doc.fillColor('#0B1F3A').fontSize(11).font('Helvetica-Bold').text('Devengos');
+    doc.moveDown(0.3);
+    const earnings: Array<[string, string]> = [
+      ['Salario base', money(input.item.baseSalaryNio)],
+      ['Comisiones', money(input.item.commissionsNio)],
+      ['Bruto', money(input.item.grossIncomeNio)],
+    ];
+    for (const [label, value] of earnings) {
+      doc.fillColor('#374151').fontSize(10).font('Helvetica').text(label, { continued: true, width: 300 });
+      doc.fillColor('#0B1F3A').font('Helvetica-Bold').text(`  ${value}`);
+      doc.moveDown(0.25);
+    }
+
+    doc.moveDown(0.8);
+    doc.fillColor('#0B1F3A').fontSize(11).font('Helvetica-Bold').text('Deducciones');
+    doc.moveDown(0.3);
+    const deductions: Array<[string, string]> = [
+      ['INSS laboral', money(input.item.inssEmployeeNio)],
+      ['IR', money(input.item.irTaxNio)],
+      ['Otras deducciones', money(input.item.otherDeductionsNio)],
+      ['Cuentas por cobrar', money(input.item.employeeReceivableDeductionNio)],
+      ['Neto a pagar', money(input.item.netPayNio)],
+    ];
+    for (const [label, value] of deductions) {
+      doc.fillColor('#374151').fontSize(10).font('Helvetica').text(label, { continued: true, width: 300 });
+      doc.fillColor('#0B1F3A').font('Helvetica-Bold').text(`  ${value}`);
+      doc.moveDown(0.25);
+    }
+
+    doc.moveDown(0.8);
+    doc.fillColor('#0B1F3A').fontSize(11).font('Helvetica-Bold').text('Aportes patronales y provisiones');
+    doc.moveDown(0.3);
+    const employer: Array<[string, string]> = [
+      ['INSS patronal', money(input.item.inssEmployerNio)],
+      ['INATEC', money(input.item.inatecNio)],
+      ['Vacaciones', money(input.item.vacationProvNio)],
+      ['Aguinaldo', money(input.item.aguinaldoProvNio)],
+      ['Indemnizacion', money(input.item.severanceProvNio)],
+    ];
+    for (const [label, value] of employer) {
+      doc.fillColor('#374151').fontSize(10).font('Helvetica').text(label, { continued: true, width: 300 });
+      doc.fillColor('#0B1F3A').font('Helvetica-Bold').text(`  ${value}`);
+      doc.moveDown(0.25);
+    }
+
+    doc.moveDown(0.8);
+    doc.fillColor('#0B1F3A').fontSize(11).font('Helvetica-Bold').text('Totales de la planilla');
+    doc.moveDown(0.3);
+    const totals: Array<[string, string]> = [
+      ['Bruto total', money(input.totals.gross)],
+      ['Neto total', money(input.totals.net)],
+      ['Aportes patronales', money(input.totals.employer)],
+      ['Provisiones', money(input.totals.provisions)],
+    ];
+    for (const [label, value] of totals) {
       doc.fillColor('#374151').fontSize(10).font('Helvetica').text(label, { continued: true, width: 300 });
       doc.fillColor('#0B1F3A').font('Helvetica-Bold').text(`  ${value}`);
       doc.moveDown(0.25);

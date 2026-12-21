@@ -460,4 +460,68 @@ describe('payroll run routes', () => {
     expect(foreignEmployee.status).toBe(422);
     expect(foreignEmployee.body.error).toBe('PAYROLL_EMPLOYEE_INVALID');
   });
+
+  it('generates an internal payslip PDF for a payroll item', async () => {
+    const branch = await makeBranch();
+    const contador = await makeUser('CONTADOR', [branch.id], true);
+    await makePayrollConfig();
+    const auth = tokenFor(contador.user, branch.id, contador.employeeId);
+
+    const createdRun = await postPayroll(auth, { periodCode: '2026-11' });
+    expect(createdRun.status).toBe(201);
+    const runId = createdRun.body.run.id as string;
+    const itemId = createdRun.body.run.items[0].id as string;
+    created.runIds.push(runId);
+
+    const pdf = await request(app)
+      .get(`/api/v1/hr/payroll-runs/${runId}/items/${itemId}/payslip.pdf`)
+      .set('Authorization', auth);
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers['content-type']).toContain('application/pdf');
+    expect(pdf.headers['content-disposition']).toMatch(/^(attachment|inline); filename="boleta-2026-11-.+\.pdf"$/);
+    expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(pdf.body.length).toBeGreaterThan(1000);
+  });
+
+  it('rejects payslip PDF for foreign branch, foreign item and CAJERO', async () => {
+    const branchA = await makeBranch();
+    const branchB = await makeBranch();
+    const contadorA = await makeUser('CONTADOR', [branchA.id], true);
+    const contadorB = await makeUser('CONTADOR', [branchB.id], true);
+    const cashier = await makeUser('CAJERO', [branchA.id], true);
+    await makePayrollConfig();
+
+    const authA = tokenFor(contadorA.user, branchA.id, contadorA.employeeId);
+    const authB = tokenFor(contadorB.user, branchB.id, contadorB.employeeId);
+    const cashierAuth = tokenFor(cashier.user, branchA.id, cashier.employeeId);
+
+    const runA = await postPayroll(authA, { periodCode: '2026-11' });
+    expect(runA.status).toBe(201);
+    const runAId = runA.body.run.id as string;
+    const itemAId = runA.body.run.items[0].id as string;
+    created.runIds.push(runAId);
+
+    const runA2 = await postPayroll(authA, { periodCode: '2026-12' });
+    expect(runA2.status).toBe(201);
+    const runA2Id = runA2.body.run.id as string;
+    created.runIds.push(runA2Id);
+
+    const foreignBranch = await request(app)
+      .get(`/api/v1/hr/payroll-runs/${runAId}/items/${itemAId}/payslip.pdf`)
+      .set('Authorization', authB);
+    expect(foreignBranch.status).toBe(403);
+    expect(foreignBranch.body.error).toBe('BRANCH_FORBIDDEN');
+
+    const foreignItem = await request(app)
+      .get(`/api/v1/hr/payroll-runs/${runA2Id}/items/${itemAId}/payslip.pdf`)
+      .set('Authorization', authA);
+    expect(foreignItem.status).toBe(404);
+    expect(foreignItem.body.error).toBe('PAYROLL_ITEM_NOT_FOUND');
+
+    const cashierPdf = await request(app)
+      .get(`/api/v1/hr/payroll-runs/${runAId}/items/${itemAId}/payslip.pdf`)
+      .set('Authorization', cashierAuth);
+    expect(cashierPdf.status).toBe(403);
+    expect(cashierPdf.body.error).toBe('FORBIDDEN');
+  });
 });

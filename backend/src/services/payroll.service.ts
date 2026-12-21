@@ -38,6 +38,25 @@ export const payrollRunInclude = {
 
 export type PayrollRunRow = Prisma.PayrollRunGetPayload<{ include: typeof payrollRunInclude }>;
 
+export interface SerializedPayrollItem {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  baseSalaryNio: string;
+  commissionsNio: string;
+  grossIncomeNio: string;
+  inssEmployeeNio: string;
+  irTaxNio: string;
+  employeeReceivableDeductionNio: string;
+  otherDeductionsNio: string;
+  netPayNio: string;
+  inssEmployerNio: string;
+  inatecNio: string;
+  vacationProvNio: string;
+  aguinaldoProvNio: string;
+  severanceProvNio: string;
+}
+
 export interface SerializedPayrollRun {
   id: string;
   branchId: string;
@@ -53,24 +72,7 @@ export interface SerializedPayrollRun {
   journalEntryId: string | null;
   postedById: string;
   createdAt: string;
-  items: Array<{
-    id: string;
-    employeeId: string;
-    employeeName: string;
-    baseSalaryNio: string;
-    commissionsNio: string;
-    grossIncomeNio: string;
-    inssEmployeeNio: string;
-    irTaxNio: string;
-    employeeReceivableDeductionNio: string;
-    otherDeductionsNio: string;
-    netPayNio: string;
-    inssEmployerNio: string;
-    inatecNio: string;
-    vacationProvNio: string;
-    aguinaldoProvNio: string;
-    severanceProvNio: string;
-  }>;
+  items: SerializedPayrollItem[];
 }
 
 function money(value: DecimalLike): string {
