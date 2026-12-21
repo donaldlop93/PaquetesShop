@@ -27,3 +27,12 @@ backend/prisma/*.db
 .DS_Store
 
 /screens/
+
+# Evidencia local del portal CargoTrack: nunca versionar sesiones, HAR o dumps
+*.har
+cookies.json
+*.cookie
+storage-state.json
+har/
+dumps/
+*.dump.html
